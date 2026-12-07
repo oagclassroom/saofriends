@@ -20,6 +20,7 @@ import {
   DocumentItem,
   FaqItem,
   MicroLearningVideo,
+  PositionItem,
   QueueEntry,
   SystemGuide,
   UnitInfo,
@@ -28,6 +29,7 @@ import {
 interface AdminSettingsTabProps {
   settings: AppSettings;
   cmsData: {
+    positions: PositionItem[];
     units: UnitInfo[];
     documents: DocumentItem[];
     videos: MicroLearningVideo[];

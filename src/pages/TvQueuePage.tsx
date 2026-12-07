@@ -464,6 +464,11 @@ export const TvQueuePage: React.FC = () => {
                   <div className="text-[clamp(2.4rem,5vw,4.4rem)] font-bold text-white leading-tight text-balance">
                     {spotlightEntry.fullName}
                   </div>
+                  {spotlightEntry.positionTitle && (
+                    <div className="text-lg lg:text-2xl font-medium text-sky-200">
+                      ตำแหน่ง {spotlightEntry.positionTitle}
+                    </div>
+                  )}
                   {!isLoop && spotlightEntry.recallCount > 0 && (
                     <span className="inline-block text-base font-semibold text-amber-200 bg-amber-500/20 border border-amber-400/40 px-3.5 py-1 rounded-xl">
                       เรียกซ้ำครั้งที่ {spotlightEntry.recallCount}
@@ -579,8 +584,13 @@ export const TvQueuePage: React.FC = () => {
                       <div className="text-lg lg:text-xl font-bold text-white truncate">
                         {item.fullName}
                       </div>
-                      <div className="text-sm lg:text-base text-sky-200 truncate mt-0.5 font-medium">
-                        {u ? u.shortName : 'ยังไม่ระบุสังกัด'}
+                      {item.positionTitle && (
+                        <div className="text-xs lg:text-sm text-slate-300 truncate">
+                          {item.positionTitle}
+                        </div>
+                      )}
+                      <div className="text-sm lg:text-base text-amber-300 truncate mt-0.5 font-medium">
+                        {u ? u.shortName : 'รอเลือกสังกัด'}
                       </div>
                     </div>
                   </button>

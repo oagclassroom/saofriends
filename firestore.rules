@@ -46,6 +46,10 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
+    function isOptionalIntRange(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
     function isValidBoundedStringList(val, maxItems) {
       return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
     }
@@ -84,6 +88,21 @@ service cloud.firestore {
       data.updatedAt == request.time;
     }
 
+    function isValidPosition(data, docId) {
+      return data.keys().hasAll([
+        'id', 'title', 'level', 'orderIndex', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'title', 'level', 'orderIndex', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.title, 1, 200) &&
+      isValidString(data.level, 0, 100) &&
+      data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000000 &&
+      data.updatedAt == request.time;
+    }
+
     function isValidUnit(data, docId) {
       return data.keys().hasAll([
         'id', 'name', 'shortName', 'province', 'region', 'housingStatus',
@@ -95,7 +114,7 @@ service cloud.firestore {
         'id', 'name', 'shortName', 'province', 'region', 'housingStatus',
         'housingDetails', 'rentAllowanceSummary', 'employeeHousingNote',
         'coordinatorName', 'coordinatorRole', 'coordinatorPhone',
-        'mapsUrl', 'address', 'updatedAt'
+        'mapsUrl', 'address', 'vacantSlots', 'orderIndex', 'updatedAt'
       ]) &&
       data.id == docId &&
       isValidId(data.id) &&
@@ -112,6 +131,8 @@ service cloud.firestore {
       isValidString(data.coordinatorPhone, 0, 80) &&
       isValidString(data.mapsUrl, 0, 600) &&
       isValidString(data.address, 0, 500) &&
+      isOptionalIntRange(data, 'vacantSlots', 0, 500) &&
+      isOptionalIntRange(data, 'orderIndex', 0, 1000000) &&
       data.updatedAt == request.time;
     }
 
@@ -121,13 +142,16 @@ service cloud.firestore {
         'unitId', 'status', 'recallCount', 'orderIndex', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'id', 'queueNumber', 'fullName', 'personnelType', 'batchCode',
-        'unitId', 'status', 'calledAt', 'recallCount', 'orderIndex', 'updatedAt'
+        'id', 'queueNumber', 'fullName', 'positionId', 'positionTitle',
+        'personnelType', 'batchCode', 'unitId', 'status', 'calledAt',
+        'recallCount', 'orderIndex', 'updatedAt'
       ]) &&
       data.id == docId &&
       isValidId(data.id) &&
       isValidString(data.queueNumber, 1, 32) &&
       isValidString(data.fullName, 1, 200) &&
+      isOptionalString(data, 'positionId', 128) &&
+      isOptionalString(data, 'positionTitle', 200) &&
       data.personnelType in ['civil_servant', 'employee'] &&
       isValidString(data.batchCode, 0, 100) &&
       isValidString(data.unitId, 0, 128) &&
@@ -302,7 +326,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // SAO Units & Housing
+    // Master Job Positions Table
+    match /positions/{positionId} {
+      allow get: if isValidId(positionId);
+      allow list: if true;
+      allow create: if isValidId(positionId) && isValidPosition(incoming(), positionId);
+      allow update: if isValidId(positionId) && isValidPosition(incoming(), positionId) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'level', 'orderIndex', 'updatedAt'
+        ]);
+      allow delete: if isValidId(positionId);
+    }
+
+    // SAO Units, Vacant Slots & Housing
     match /units/{unitId} {
       allow get: if isValidId(unitId);
       allow list: if true;
@@ -313,7 +350,7 @@ service cloud.firestore {
           'name', 'shortName', 'province', 'region', 'housingStatus',
           'housingDetails', 'rentAllowanceSummary', 'employeeHousingNote',
           'coordinatorName', 'coordinatorRole', 'coordinatorPhone',
-          'mapsUrl', 'address', 'updatedAt'
+          'mapsUrl', 'address', 'vacantSlots', 'orderIndex', 'updatedAt'
         ]);
       allow delete: if isValidId(unitId);
     }
@@ -326,8 +363,9 @@ service cloud.firestore {
       allow update: if isValidId(queueId) && isValidQueueEntry(incoming(), queueId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'queueNumber', 'fullName', 'personnelType', 'batchCode',
-          'unitId', 'status', 'calledAt', 'recallCount', 'orderIndex', 'updatedAt'
+          'queueNumber', 'fullName', 'positionId', 'positionTitle',
+          'personnelType', 'batchCode', 'unitId', 'status', 'calledAt',
+          'recallCount', 'orderIndex', 'updatedAt'
         ]);
       allow delete: if isValidId(queueId);
     }

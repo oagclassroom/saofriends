@@ -34,6 +34,13 @@ export interface DocumentItem {
   driveLabel?: string;
 }
 
+export interface PositionItem {
+  id: string;
+  title: string;
+  level: string;
+  orderIndex: number;
+}
+
 export interface UnitInfo {
   id: string;
   name: string;
@@ -49,12 +56,16 @@ export interface UnitInfo {
   coordinatorPhone: string;
   mapsUrl: string;
   address: string;
+  vacantSlots?: number;
+  orderIndex?: number;
 }
 
 export interface QueueEntry {
   id: string;
   queueNumber: string;
   fullName: string;
+  positionId?: string;
+  positionTitle?: string;
   personnelType: PersonnelType;
   batchCode: string;
   unitId: string;

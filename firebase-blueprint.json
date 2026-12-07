@@ -43,9 +43,22 @@
         "updatedAt"
       ]
     },
+    "PositionItem": {
+      "title": "PositionItem",
+      "description": "Master list of civil servant job positions for dropdown selection in reporting queue.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "level": { "type": "string", "maxLength": 100 },
+        "orderIndex": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "level", "orderIndex", "updatedAt"]
+    },
     "UnitInfo": {
       "title": "UnitInfo",
-      "description": "SAO office/unit information and housing availability.",
+      "description": "SAO office/unit information, vacant reporting slots, and housing availability.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -62,6 +75,8 @@
         "coordinatorPhone": { "type": "string", "maxLength": 80 },
         "mapsUrl": { "type": "string", "maxLength": 600 },
         "address": { "type": "string", "maxLength": 500 },
+        "vacantSlots": { "type": "integer" },
+        "orderIndex": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -90,6 +105,8 @@
         "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "queueNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
         "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "positionId": { "type": "string", "maxLength": 128 },
+        "positionTitle": { "type": "string", "maxLength": 200 },
         "personnelType": { "type": "string", "enum": ["civil_servant", "employee"] },
         "batchCode": { "type": "string", "maxLength": 100 },
         "unitId": { "type": "string", "maxLength": 128 },
@@ -284,9 +301,13 @@
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Global application settings document (settings/app)."
     },
+    "/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/PositionItem" },
+      "description": "Master table of civil servant job positions."
+    },
     "/units/{unitId}": {
       "schema": { "$ref": "#/entities/UnitInfo" },
-      "description": "SAO office units and housing information."
+      "description": "SAO office units, vacant slot quotas, and housing information."
     },
     "/queue/{queueId}": {
       "schema": { "$ref": "#/entities/QueueEntry" },

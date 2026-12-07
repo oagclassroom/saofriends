@@ -26,6 +26,7 @@ import {
   FontSizePreference,
   MicroLearningVideo,
   PersonnelType,
+  PositionItem,
   QueueEntry,
   QueueStatus,
   SystemGuide,
@@ -555,8 +556,31 @@ export function subscribeSettings(onData: (settings: AppSettings) => void): () =
   );
 }
 
+export function subscribePositions(onData: (positions: PositionItem[]) => void): () => void {
+  const q = query(collection(db, 'positions'), orderBy('orderIndex', 'asc'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: PositionItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: String(data.title || ''),
+          level: String(data.level || ''),
+          orderIndex: Number(data.orderIndex || 0),
+        };
+      });
+      items.sort((a, b) => a.orderIndex - b.orderIndex || a.title.localeCompare(b.title, 'th'));
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'positions');
+    }
+  );
+}
+
 export function subscribeUnits(onData: (units: UnitInfo[]) => void): () => void {
-  const q = query(collection(db, 'units'), limit(150));
+  const q = query(collection(db, 'units'), limit(250));
   return onSnapshot(
     q,
     (snap) => {
@@ -577,9 +601,20 @@ export function subscribeUnits(onData: (units: UnitInfo[]) => void): () => void 
           coordinatorPhone: String(data.coordinatorPhone || ''),
           mapsUrl: String(data.mapsUrl || ''),
           address: String(data.address || ''),
+          vacantSlots:
+            typeof data.vacantSlots === 'number'
+              ? Math.max(0, Math.min(500, Math.floor(data.vacantSlots)))
+              : 1,
+          orderIndex:
+            typeof data.orderIndex === 'number' ? Math.floor(data.orderIndex) : undefined,
         };
       });
-      items.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+      items.sort((a, b) => {
+        const ao = typeof a.orderIndex === 'number' ? a.orderIndex : Number.MAX_SAFE_INTEGER;
+        const bo = typeof b.orderIndex === 'number' ? b.orderIndex : Number.MAX_SAFE_INTEGER;
+        if (ao !== bo) return ao - bo;
+        return a.name.localeCompare(b.name, 'th');
+      });
       onData(items);
     },
     (error) => {
@@ -589,7 +624,7 @@ export function subscribeUnits(onData: (units: UnitInfo[]) => void): () => void 
 }
 
 export function subscribeQueue(onData: (queue: QueueEntry[]) => void): () => void {
-  const q = query(collection(db, 'queue'), orderBy('orderIndex', 'asc'), limit(200));
+  const q = query(collection(db, 'queue'), orderBy('orderIndex', 'asc'), limit(250));
   return onSnapshot(
     q,
     (snap) => {
@@ -599,6 +634,12 @@ export function subscribeQueue(onData: (queue: QueueEntry[]) => void): () => voi
           id: d.id,
           queueNumber: String(data.queueNumber || ''),
           fullName: String(data.fullName || ''),
+          positionId:
+            typeof data.positionId === 'string' && data.positionId ? data.positionId : undefined,
+          positionTitle:
+            typeof data.positionTitle === 'string' && data.positionTitle
+              ? data.positionTitle
+              : undefined,
           personnelType: (data.personnelType as PersonnelType) || 'civil_servant',
           batchCode: String(data.batchCode || ''),
           unitId: String(data.unitId || ''),
@@ -822,27 +863,194 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
   }
 }
 
+export async function upsertPosition(item: PositionItem): Promise<void> {
+  const id = sanitizeId(item.id, 'pos');
+  const path = `positions/${id}`;
+  try {
+    await setDoc(doc(db, 'positions', id), {
+      id,
+      title: trimMax(item.title, 200),
+      level: trimMax(item.level, 100),
+      orderIndex: Math.max(0, Math.min(1000000, Math.floor(item.orderIndex || 0))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function bulkAddPositions(
+  rows: { title: string; level?: string }[],
+  currentPositions: PositionItem[]
+): Promise<number> {
+  const cleaned = rows
+    .map((r) => ({ title: trimMax(r.title, 200), level: trimMax(r.level, 100) }))
+    .filter((r) => r.title.length > 0);
+  if (cleaned.length === 0) return 0;
+
+  const maxOrder = currentPositions.reduce((max, item) => Math.max(max, item.orderIndex || 0), 0);
+  const path = 'positions/batch-add';
+  try {
+    const batch = writeBatch(db);
+    const baseTs = Date.now();
+    cleaned.forEach((row, idx) => {
+      const id = sanitizeId(`pos-${baseTs}-${idx + 1}`, 'pos');
+      batch.set(doc(db, 'positions', id), {
+        id,
+        title: row.title,
+        level: row.level,
+        orderIndex: maxOrder + idx + 1,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+    return cleaned.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return 0;
+  }
+}
+
+export async function reorderPositions(orderedPositions: PositionItem[]): Promise<void> {
+  if (orderedPositions.length === 0) return;
+  const path = 'positions/batch-reorder';
+  try {
+    const batch = writeBatch(db);
+    orderedPositions.forEach((item, idx) => {
+      const nextOrder = idx + 1;
+      if (item.orderIndex !== nextOrder) {
+        batch.set(doc(db, 'positions', item.id), {
+          id: item.id,
+          title: trimMax(item.title, 200),
+          level: trimMax(item.level, 100),
+          orderIndex: nextOrder,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePosition(positionId: string): Promise<void> {
+  const path = `positions/${positionId}`;
+  try {
+    await deleteDoc(doc(db, 'positions', positionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function buildUnitDocPayload(unit: UnitInfo, id: string) {
+  const payload: Record<string, unknown> = {
+    id,
+    name: trimMax(unit.name, 250),
+    shortName: trimMax(unit.shortName, 120) || trimMax(unit.name, 120),
+    province: trimMax(unit.province, 100),
+    region: trimMax(unit.region, 100),
+    housingStatus: unit.housingStatus,
+    housingDetails: trimMax(unit.housingDetails, 2000),
+    rentAllowanceSummary: trimMax(unit.rentAllowanceSummary, 2000),
+    employeeHousingNote: trimMax(unit.employeeHousingNote, 2000),
+    coordinatorName: trimMax(unit.coordinatorName, 200),
+    coordinatorRole: trimMax(unit.coordinatorRole, 200),
+    coordinatorPhone: trimMax(unit.coordinatorPhone, 80),
+    mapsUrl: trimMax(unit.mapsUrl, 600),
+    address: trimMax(unit.address, 500),
+    vacantSlots:
+      typeof unit.vacantSlots === 'number'
+        ? Math.max(0, Math.min(500, Math.floor(unit.vacantSlots)))
+        : 1,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof unit.orderIndex === 'number' && Number.isFinite(unit.orderIndex)) {
+    payload.orderIndex = Math.max(0, Math.min(1000000, Math.floor(unit.orderIndex)));
+  }
+  return payload;
+}
+
 export async function upsertUnit(unit: UnitInfo): Promise<void> {
   const id = sanitizeId(unit.id, 'unit');
   const path = `units/${id}`;
   try {
-    await setDoc(doc(db, 'units', id), {
-      id,
-      name: trimMax(unit.name, 250),
-      shortName: trimMax(unit.shortName, 120) || trimMax(unit.name, 120),
-      province: trimMax(unit.province, 100),
-      region: trimMax(unit.region, 100),
-      housingStatus: unit.housingStatus,
-      housingDetails: trimMax(unit.housingDetails, 2000),
-      rentAllowanceSummary: trimMax(unit.rentAllowanceSummary, 2000),
-      employeeHousingNote: trimMax(unit.employeeHousingNote, 2000),
-      coordinatorName: trimMax(unit.coordinatorName, 200),
-      coordinatorRole: trimMax(unit.coordinatorRole, 200),
-      coordinatorPhone: trimMax(unit.coordinatorPhone, 80),
-      mapsUrl: trimMax(unit.mapsUrl, 600),
-      address: trimMax(unit.address, 500),
-      updatedAt: serverTimestamp(),
+    await setDoc(doc(db, 'units', id), buildUnitDocPayload(unit, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function bulkAddUnits(
+  rows: { name: string; shortName?: string; province?: string; vacantSlots?: number }[],
+  currentUnits: UnitInfo[]
+): Promise<number> {
+  const cleaned = rows
+    .map((r) => ({
+      name: trimMax(r.name, 250),
+      shortName: trimMax(r.shortName, 120),
+      province: trimMax(r.province, 100),
+      vacantSlots:
+        typeof r.vacantSlots === 'number' && Number.isFinite(r.vacantSlots)
+          ? Math.max(0, Math.min(500, Math.floor(r.vacantSlots)))
+          : 1,
+    }))
+    .filter((r) => r.name.length > 0);
+  if (cleaned.length === 0) return 0;
+
+  const maxOrder = currentUnits.reduce(
+    (max, item, idx) => Math.max(max, typeof item.orderIndex === 'number' ? item.orderIndex : idx + 1),
+    0
+  );
+  const path = 'units/batch-add';
+  try {
+    const batch = writeBatch(db);
+    const baseTs = Date.now();
+    cleaned.forEach((row, idx) => {
+      const id = sanitizeId(`unit-${baseTs}-${idx + 1}`, 'unit');
+      const unitObj: UnitInfo = {
+        id,
+        name: row.name,
+        shortName: row.shortName || row.name,
+        province: row.province,
+        region: 'ส่วนกลาง',
+        housingStatus: 'none',
+        housingDetails: '',
+        rentAllowanceSummary: '',
+        employeeHousingNote: '',
+        coordinatorName: '',
+        coordinatorRole: '',
+        coordinatorPhone: '',
+        mapsUrl: '',
+        address: '',
+        vacantSlots: row.vacantSlots,
+        orderIndex: maxOrder + idx + 1,
+      };
+      batch.set(doc(db, 'units', id), buildUnitDocPayload(unitObj, id));
     });
+    await batch.commit();
+    return cleaned.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return 0;
+  }
+}
+
+export async function reorderUnits(orderedUnits: UnitInfo[]): Promise<void> {
+  if (orderedUnits.length === 0) return;
+  const path = 'units/batch-reorder';
+  try {
+    const batch = writeBatch(db);
+    orderedUnits.forEach((unit, idx) => {
+      const nextOrder = idx + 1;
+      if (unit.orderIndex !== nextOrder) {
+        batch.set(
+          doc(db, 'units', unit.id),
+          buildUnitDocPayload({ ...unit, orderIndex: nextOrder }, unit.id)
+        );
+      }
+    });
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -870,6 +1078,12 @@ function buildQueueDocPayload(entry: QueueEntry) {
     orderIndex: Math.max(0, Math.min(1000000, Math.floor(entry.orderIndex || 0))),
     updatedAt: serverTimestamp(),
   };
+  if (entry.positionId?.trim()) {
+    payload.positionId = trimMax(entry.positionId, 128);
+  }
+  if (entry.positionTitle?.trim()) {
+    payload.positionTitle = trimMax(entry.positionTitle, 200);
+  }
   if (entry.calledAt) {
     payload.calledAt = trimMax(entry.calledAt, 40);
   }
@@ -897,6 +1111,125 @@ export async function addQueueEntry(
     await setDoc(doc(db, 'queue', id), buildQueueDocPayload(newEntry));
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function bulkAddQueueEntries(
+  rows: { fullName: string; positionId?: string; positionTitle?: string; unitId?: string }[],
+  currentQueue: QueueEntry[]
+): Promise<number> {
+  const cleaned = rows
+    .map((r) => ({
+      fullName: trimMax(r.fullName, 200),
+      positionId: trimMax(r.positionId, 128),
+      positionTitle: trimMax(r.positionTitle, 200),
+      unitId: trimMax(r.unitId, 128),
+    }))
+    .filter((r) => r.fullName.length > 0);
+  if (cleaned.length === 0) return 0;
+
+  const maxOrder = currentQueue.reduce((max, item) => Math.max(max, item.orderIndex || 0), 0);
+  const path = 'queue/batch-add';
+  try {
+    const batch = writeBatch(db);
+    const baseTs = Date.now();
+    cleaned.forEach((row, idx) => {
+      const nextOrder = maxOrder + idx + 1;
+      const id = sanitizeId(`q-${baseTs}-${idx + 1}`, 'q');
+      const queueNumber = `A${String(nextOrder).padStart(3, '0')}`;
+      const newEntry: QueueEntry = {
+        id,
+        queueNumber,
+        fullName: row.fullName,
+        positionId: row.positionId || undefined,
+        positionTitle: row.positionTitle || undefined,
+        personnelType: 'civil_servant',
+        batchCode: '',
+        unitId: row.unitId || '',
+        status: 'waiting',
+        recallCount: 0,
+        orderIndex: nextOrder,
+      };
+      batch.set(doc(db, 'queue', id), buildQueueDocPayload(newEntry));
+    });
+    await batch.commit();
+    return cleaned.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return 0;
+  }
+}
+
+export async function updateQueueEntryFields(
+  queueId: string,
+  patch: Partial<Pick<QueueEntry, 'fullName' | 'positionId' | 'positionTitle' | 'unitId'>>,
+  currentQueue: QueueEntry[]
+): Promise<void> {
+  const target = currentQueue.find((q) => q.id === queueId);
+  if (!target) return;
+
+  const nextFullName =
+    patch.fullName !== undefined ? trimMax(patch.fullName, 200) || target.fullName : target.fullName;
+  const nextPositionId =
+    patch.positionId !== undefined ? trimMax(patch.positionId, 128) || undefined : target.positionId;
+  const nextPositionTitle =
+    patch.positionTitle !== undefined
+      ? trimMax(patch.positionTitle, 200) || undefined
+      : target.positionTitle;
+  const nextUnitId = patch.unitId !== undefined ? trimMax(patch.unitId, 128) : target.unitId;
+
+  if (
+    nextFullName === target.fullName &&
+    (nextPositionId || '') === (target.positionId || '') &&
+    (nextPositionTitle || '') === (target.positionTitle || '') &&
+    nextUnitId === target.unitId
+  ) {
+    return;
+  }
+
+  const path = `queue/${queueId}`;
+  try {
+    await setDoc(
+      doc(db, 'queue', target.id),
+      buildQueueDocPayload({
+        ...target,
+        fullName: nextFullName,
+        positionId: nextPositionId,
+        positionTitle: nextPositionTitle,
+        unitId: nextUnitId,
+      })
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function reorderQueueEntries(orderedEntries: QueueEntry[]): Promise<void> {
+  if (orderedEntries.length === 0) return;
+  const path = 'queue/batch-reorder';
+  try {
+    const batch = writeBatch(db);
+    let dirtyCount = 0;
+    orderedEntries.forEach((item, idx) => {
+      const nextOrder = idx + 1;
+      const nextQueueNumber = `A${String(nextOrder).padStart(3, '0')}`;
+      if (item.orderIndex !== nextOrder || item.queueNumber !== nextQueueNumber) {
+        dirtyCount++;
+        batch.set(
+          doc(db, 'queue', item.id),
+          buildQueueDocPayload({
+            ...item,
+            orderIndex: nextOrder,
+            queueNumber: nextQueueNumber,
+          })
+        );
+      }
+    });
+    if (dirtyCount > 0) {
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -1334,6 +1667,7 @@ export function exportAnalyticsToCsv(records: AnalyticsRecord[]): string {
 
 export function exportFullCmsBackupJson(data: {
   settings: AppSettings;
+  positions?: PositionItem[];
   units: UnitInfo[];
   documents: DocumentItem[];
   videos: MicroLearningVideo[];
@@ -1345,7 +1679,7 @@ export function exportFullCmsBackupJson(data: {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      version: 3,
+      version: 4,
       ...data,
     },
     null,
@@ -1363,6 +1697,9 @@ export async function importFullCmsBackupJson(
     }
     if (parsed.settings) {
       await saveAppSettings({ ...DEFAULT_APP_SETTINGS, ...parsed.settings });
+    }
+    if (Array.isArray(parsed.positions)) {
+      for (const p of parsed.positions) await upsertPosition(p);
     }
     if (Array.isArray(parsed.units)) {
       for (const u of parsed.units) await upsertUnit(u);
@@ -1411,6 +1748,7 @@ export async function importFullCmsBackupJson(
 
 export async function clearAllCmsData(): Promise<void> {
   const collectionNames = [
+    'positions',
     'units',
     'queue',
     'documents',

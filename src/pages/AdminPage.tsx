@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Briefcase,
   Building2,
   CheckCircle2,
   Delete,
@@ -19,38 +20,48 @@ import { AdminAnalyticsTab } from '../components/admin/AdminAnalyticsTab';
 import { AdminAnnouncementsTab } from '../components/admin/AdminAnnouncementsTab';
 import { AdminContentTab } from '../components/admin/AdminContentTab';
 import { AdminDocumentsTab } from '../components/admin/AdminDocumentsTab';
+import { AdminPositionsTab } from '../components/admin/AdminPositionsTab';
 import { AdminQueueTab } from '../components/admin/AdminQueueTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { AdminUnitsTab } from '../components/admin/AdminUnitsTab';
 import { DEFAULT_APP_SETTINGS } from '../data/mockData';
 import {
   addQueueEntry,
+  bulkAddPositions,
+  bulkAddQueueEntries,
+  bulkAddUnits,
   callNextQueue,
   callSpecificQueue,
   deleteAnnouncement,
   deleteDocument,
   deleteFaq,
+  deletePosition,
   deleteQueueEntry,
   deleteSystemGuide,
   deleteUnit,
   deleteVideo,
   recallQueue,
+  reorderPositions,
+  reorderQueueEntries,
+  reorderUnits,
   resendAnnouncementPush,
   saveAppSettings,
   subscribeAnalytics,
   subscribeAnnouncements,
   subscribeDocuments,
   subscribeFaqs,
+  subscribePositions,
   subscribeQueue,
   subscribeSettings,
   subscribeSystemGuides,
   subscribeUnits,
   subscribeVideos,
+  updateQueueEntryFields,
   updateQueueStatus,
-  updateQueueUnit,
   upsertAnnouncement,
   upsertDocument,
   upsertFaq,
+  upsertPosition,
   upsertSystemGuide,
   upsertUnit,
   upsertVideo,
@@ -63,6 +74,7 @@ import {
   FaqItem,
   MicroLearningVideo,
   PersonnelType,
+  PositionItem,
   QueueEntry,
   QueueStatus,
   SystemGuide,
@@ -71,10 +83,11 @@ import {
 
 type AdminTabId =
   | 'queue'
+  | 'positions'
+  | 'units'
   | 'announcements'
   | 'documents'
   | 'content'
-  | 'units'
   | 'analytics'
   | 'settings';
 
@@ -95,6 +108,7 @@ export const AdminPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('queue');
   const [queue, setQueue] = useState<QueueEntry[]>([]);
+  const [positions, setPositions] = useState<PositionItem[]>([]);
   const [units, setUnits] = useState<UnitInfo[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [videos, setVideos] = useState<MicroLearningVideo[]>([]);
@@ -124,6 +138,7 @@ export const AdminPage: React.FC = () => {
     if (!isUnlocked) return;
     const unsubs = [
       subscribeQueue(setQueue),
+      subscribePositions(setPositions),
       subscribeUnits(setUnits),
       subscribeDocuments(setDocuments),
       subscribeVideos(setVideos),
@@ -316,7 +331,7 @@ export const AdminPage: React.FC = () => {
     );
   }
 
-  // --- ADMIN CMS WORKSPACE (7 FULL MODULES WITH DISTINCT COLOR CODING) ---
+  // --- ADMIN CMS WORKSPACE (8 FULL MODULES WITH DISTINCT COLOR CODING) ---
   const sidebarItems: {
     id: AdminTabId;
     label: string;
@@ -334,6 +349,24 @@ export const AdminPage: React.FC = () => {
       activeText: 'text-[#164675]',
       iconColor: 'text-[#2878c2]',
       headerBar: 'bg-[#1e5fa8]',
+    },
+    {
+      id: 'positions',
+      label: 'ตารางตำแหน่ง',
+      icon: Briefcase,
+      activeBg: 'bg-violet-50 border-violet-200',
+      activeText: 'text-violet-950',
+      iconColor: 'text-violet-600',
+      headerBar: 'bg-violet-700',
+    },
+    {
+      id: 'units',
+      label: 'ตารางสังกัด & อัตราว่าง',
+      icon: Building2,
+      activeBg: 'bg-indigo-50 border-indigo-200',
+      activeText: 'text-indigo-950',
+      iconColor: 'text-indigo-600',
+      headerBar: 'bg-indigo-700',
     },
     {
       id: 'announcements',
@@ -361,15 +394,6 @@ export const AdminPage: React.FC = () => {
       activeText: 'text-amber-950',
       iconColor: 'text-amber-600',
       headerBar: 'bg-amber-600',
-    },
-    {
-      id: 'units',
-      label: 'หน่วยงานและบ้านพัก',
-      icon: Building2,
-      activeBg: 'bg-indigo-50 border-indigo-200',
-      activeText: 'text-indigo-900',
-      iconColor: 'text-indigo-600',
-      headerBar: 'bg-indigo-700',
     },
     {
       id: 'analytics',
@@ -537,8 +561,10 @@ export const AdminPage: React.FC = () => {
           {activeTab === 'queue' && (
             <AdminQueueTab
               queue={queue}
+              positions={positions}
               units={units}
               tvDisplayMode={settings.tvDisplayMode}
+              onNavigateTab={(tab) => setActiveTab(tab)}
               onChangeTvDisplayMode={(mode) =>
                 runMutation(
                   () => saveAppSettings({ ...settings, tvDisplayMode: mode }),
@@ -553,22 +579,86 @@ export const AdminPage: React.FC = () => {
               onUpdateStatus={(id: string, status: QueueStatus) =>
                 runMutation(() => updateQueueStatus(id, status, queue))
               }
-              onUpdateUnit={(id: string, unitId: string) =>
-                runMutation(() => updateQueueUnit(id, unitId, queue))
+              onUpdateQueueFields={(id, patch) =>
+                runMutation(() => updateQueueEntryFields(id, patch, queue))
+              }
+              onReorderQueue={(ordered) =>
+                runMutation(
+                  () => reorderQueueEntries(ordered),
+                  'สลับลำดับคิวรายงานตัวเรียบร้อยแล้ว'
+                )
               }
               onDeleteQueue={(id: string) =>
                 runMutation(() => deleteQueueEntry(id), 'ลบคิวรายงานตัวเรียบร้อยแล้ว')
               }
               onAddQueue={(entry: {
                 fullName: string;
+                positionId?: string;
+                positionTitle?: string;
                 personnelType: PersonnelType;
                 batchCode: string;
                 unitId: string;
               }) =>
                 runMutation(
                   () => addQueueEntry(entry, queue),
-                  'เพิ่มรายชื่อลงคิวรายงานตัวเรียบร้อยแล้ว'
+                  'เพิ่มรายชื่อลงตารางคิวรายงานตัวแล้ว'
                 )
+              }
+              onBulkAddQueue={(rows) =>
+                runMutation(async () => {
+                  const count = await bulkAddQueueEntries(rows, queue);
+                  if (count > 0) {
+                    showToast('ok', `นำเข้ารายชื่อลงตารางคิวแล้ว ${count} คน`);
+                  }
+                })
+              }
+            />
+          )}
+
+          {activeTab === 'positions' && (
+            <AdminPositionsTab
+              positions={positions}
+              queue={queue}
+              onSavePosition={(item) =>
+                runMutation(() => upsertPosition(item), 'บันทึกข้อมูลตำแหน่งเรียบร้อยแล้ว')
+              }
+              onBulkAddPositions={(rows) =>
+                runMutation(async () => {
+                  const count = await bulkAddPositions(rows, positions);
+                  if (count > 0) {
+                    showToast('ok', `นำเข้าตำแหน่งใหม่แล้ว ${count} รายการ`);
+                  }
+                })
+              }
+              onReorderPositions={(ordered) =>
+                runMutation(() => reorderPositions(ordered), 'จัดลำดับตำแหน่งเรียบร้อยแล้ว')
+              }
+              onDeletePosition={(id) =>
+                runMutation(() => deletePosition(id), 'ลบตำแหน่งเรียบร้อยแล้ว')
+              }
+            />
+          )}
+
+          {activeTab === 'units' && (
+            <AdminUnitsTab
+              units={units}
+              queue={queue}
+              onSaveUnit={(unit) =>
+                runMutation(() => upsertUnit(unit), 'บันทึกข้อมูลสังกัดเรียบร้อยแล้ว')
+              }
+              onBulkAddUnits={(rows) =>
+                runMutation(async () => {
+                  const count = await bulkAddUnits(rows, units);
+                  if (count > 0) {
+                    showToast('ok', `นำเข้าสังกัดและอัตราว่างแล้ว ${count} แห่ง`);
+                  }
+                })
+              }
+              onReorderUnits={(ordered) =>
+                runMutation(() => reorderUnits(ordered), 'จัดลำดับสังกัดเรียบร้อยแล้ว')
+              }
+              onDeleteUnit={(id) =>
+                runMutation(() => deleteUnit(id), 'ลบข้อมูลสังกัดเรียบร้อยแล้ว')
               }
             />
           )}
@@ -624,24 +714,13 @@ export const AdminPage: React.FC = () => {
             />
           )}
 
-          {activeTab === 'units' && (
-            <AdminUnitsTab
-              units={units}
-              onSaveUnit={(unit) =>
-                runMutation(() => upsertUnit(unit), 'บันทึกข้อมูลหน่วยบรรจุเรียบร้อยแล้ว')
-              }
-              onDeleteUnit={(id) =>
-                runMutation(() => deleteUnit(id), 'ลบข้อมูลหน่วยบรรจุเรียบร้อยแล้ว')
-              }
-            />
-          )}
-
           {activeTab === 'analytics' && <AdminAnalyticsTab records={analytics} />}
 
           {activeTab === 'settings' && (
             <AdminSettingsTab
               settings={settings}
               cmsData={{
+                positions,
                 units,
                 documents,
                 videos,
