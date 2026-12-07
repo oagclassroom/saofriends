@@ -1,0 +1,10 @@
+{
+  "name": "SAO Friends — สบท. สตง.",
+  "short_name": "SAO Friends",
+  "description": "ระบบรับรายงานตัว ปฐมนิเทศ และเรียนรู้แบบปฏิสัมพันธ์ สำนักบริหารทรัพยากรบุคคล สำนักงานการตรวจเงินแผ่นดิน",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2878c2",
+  "lang": "th"
+}
