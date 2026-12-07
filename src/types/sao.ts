@@ -152,9 +152,11 @@ export interface AppSettings {
   welcomeSubtitle: string;
   organizationCredit: string;
   defaultBatchCode: string;
+  adminPin: string;
   enableMiniGames: boolean;
   enableMobileNotifications: boolean;
   enableTvSoundByDefault: boolean;
+  tvDisplayMode: 'live' | 'loop';
   tvFooterNotice: string;
 }
 

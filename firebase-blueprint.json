@@ -20,9 +20,11 @@
         "welcomeSubtitle": { "type": "string", "maxLength": 500 },
         "organizationCredit": { "type": "string", "minLength": 1, "maxLength": 250 },
         "defaultBatchCode": { "type": "string", "maxLength": 100 },
+        "adminPin": { "type": "string", "pattern": "^[0-9]{4}$", "minLength": 4, "maxLength": 4 },
         "enableMiniGames": { "type": "boolean" },
         "enableMobileNotifications": { "type": "boolean" },
         "enableTvSoundByDefault": { "type": "boolean" },
+        "tvDisplayMode": { "type": "string", "enum": ["live", "loop"] },
         "tvFooterNotice": { "type": "string", "maxLength": 400 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -32,9 +34,11 @@
         "welcomeSubtitle",
         "organizationCredit",
         "defaultBatchCode",
+        "adminPin",
         "enableMiniGames",
         "enableMobileNotifications",
         "enableTvSoundByDefault",
+        "tvDisplayMode",
         "tvFooterNotice",
         "updatedAt"
       ]

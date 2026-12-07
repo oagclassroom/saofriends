@@ -1,20 +1,18 @@
-import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
   Building2,
   CheckCircle2,
+  Delete,
   ExternalLink,
   FileText,
-  LogIn,
+  Lock,
   LogOut,
   Megaphone,
   Monitor,
   PlayCircle,
   Settings2,
-  ShieldAlert,
   Users,
 } from 'lucide-react';
 import { AdminAnalyticsTab } from '../components/admin/AdminAnalyticsTab';
@@ -24,7 +22,6 @@ import { AdminDocumentsTab } from '../components/admin/AdminDocumentsTab';
 import { AdminQueueTab } from '../components/admin/AdminQueueTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { AdminUnitsTab } from '../components/admin/AdminUnitsTab';
-import { PixelCharacter } from '../components/pixel/PixelArtEngine';
 import { DEFAULT_APP_SETTINGS } from '../data/mockData';
 import {
   addQueueEntry,
@@ -58,7 +55,6 @@ import {
   upsertUnit,
   upsertVideo,
 } from '../services/dataService';
-import { auth, BOOTSTRAP_ADMIN_EMAIL, db, googleProvider } from '../services/firebase';
 import {
   AnalyticsRecord,
   AnnouncementItem,
@@ -82,13 +78,20 @@ type AdminTabId =
   | 'analytics'
   | 'settings';
 
+const ADMIN_SESSION_KEY = 'sao_friends_admin_pin_verified';
+const HR_MASCOT_URL = '/assets/aistudio/Gemini_Generated_Image_giaz6igiaz6igiaz_a73a7637.png';
+
 export const AdminPage: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [isAdminAuthorized, setIsAdminAuthorized] = useState(false);
-  const [checkingRole, setCheckingRole] = useState(false);
-  const [authError, setAuthError] = useState('');
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('queue');
   const [queue, setQueue] = useState<QueueEntry[]>([]);
@@ -111,47 +114,14 @@ export const AdminPage: React.FC = () => {
     }, 4000);
   };
 
-  // Load app name/settings for login header
+  // Load settings immediately so live PIN (default 5555) is always current
   useEffect(() => {
     return subscribeSettings(setSettings);
   }, []);
 
-  // Firebase Authentication + RBAC Verification
+  // Subscribe to all live Cloud Firestore collections once PIN unlocked
   useEffect(() => {
-    return onAuthStateChanged(auth, async (user) => {
-      setAuthUser(user);
-      setAuthError('');
-      if (!user) {
-        setIsAdminAuthorized(false);
-        setAuthReady(true);
-        return;
-      }
-
-      setCheckingRole(true);
-      try {
-        const isBootstrapAdmin =
-          Boolean(user.email) &&
-          user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
-          user.emailVerified;
-
-        if (isBootstrapAdmin) {
-          setIsAdminAuthorized(true);
-        } else {
-          const adminDoc = await getDoc(doc(db, 'admins', user.uid));
-          setIsAdminAuthorized(adminDoc.exists() && adminDoc.data()?.role === 'admin');
-        }
-      } catch {
-        setIsAdminAuthorized(false);
-      } finally {
-        setCheckingRole(false);
-        setAuthReady(true);
-      }
-    });
-  }, []);
-
-  // Subscribe to all live Cloud Firestore collections once verified as Admin
-  useEffect(() => {
-    if (!isAdminAuthorized) return;
+    if (!isUnlocked) return;
     const unsubs = [
       subscribeQueue(setQueue),
       subscribeUnits(setUnits),
@@ -165,24 +135,72 @@ export const AdminPage: React.FC = () => {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [isAdminAuthorized]);
+  }, [isUnlocked]);
 
-  const handleGoogleSignIn = async () => {
-    setAuthError('');
+  const expectedPin = /^\d{4}$/.test(settings.adminPin || '') ? settings.adminPin : '5555';
+
+  const verifyPin = useCallback(
+    (candidate: string) => {
+      if (candidate === expectedPin) {
+        try {
+          sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+        } catch {
+          // ignore storage errors
+        }
+        setPinError('');
+        setPinInput('');
+        setIsUnlocked(true);
+      } else {
+        setPinError('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+        setPinInput('');
+      }
+    },
+    [expectedPin]
+  );
+
+  const handleAppendDigit = useCallback(
+    (digit: string) => {
+      setPinError('');
+      setPinInput((prev) => {
+        if (prev.length >= 4) return prev;
+        const next = prev + digit;
+        if (next.length === 4) {
+          window.setTimeout(() => verifyPin(next), 120);
+        }
+        return next;
+      });
+    },
+    [verifyPin]
+  );
+
+  const handleBackspace = useCallback(() => {
+    setPinError('');
+    setPinInput((prev) => prev.slice(0, -1));
+  }, []);
+
+  // Allow typing PIN on physical keyboard
+  useEffect(() => {
+    if (isUnlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (/^[0-9]$/.test(e.key)) {
+        handleAppendDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        handleBackspace();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isUnlocked, handleAppendDigit, handleBackspace]);
+
+  const handleLogout = () => {
     try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user') return;
-      setAuthError(
-        'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาอนุญาตป๊อปอัปเบราว์เซอร์แล้วลองใหม่อีกครั้ง'
-      );
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    } catch {
+      // ignore
     }
-  };
-
-  const handleLogout = async () => {
-    await signOut(auth);
-    setIsAdminAuthorized(false);
+    setIsUnlocked(false);
+    setPinInput('');
+    setPinError('');
   };
 
   const runMutation = async (fn: () => Promise<void>, successText?: string) => {
@@ -192,130 +210,206 @@ export const AdminPage: React.FC = () => {
     } catch {
       showToast(
         'err',
-        'บันทึกข้อมูลไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือสิทธิ์ผู้ดูแลระบบ'
+        'บันทึกข้อมูลไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่อีกครั้ง'
       );
     }
   };
 
-  // --- LOADING AUTH STATE ---
-  if (!authReady || checkingRole) {
+  // --- 4-DIGIT PIN LOGIN SCREEN ---
+  if (!isUnlocked) {
+    const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
     return (
-      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
-        <div className="rounded-2xl bg-white border border-slate-200 px-8 py-6 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#eff6fc] flex items-center justify-center mx-auto">
-            <PixelCharacter character="praewa" size={40} label="น้องแพร" />
-          </div>
-          <p className="text-sm font-medium text-slate-700">กำลังตรวจสอบสิทธิ์ผู้ดูแลระบบ...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // --- GOOGLE SIGN-IN SCREEN ---
-  if (!authUser) {
-    return (
-      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+      <div className="min-h-screen bg-[#f1f5f9] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl bg-white border border-slate-200 shadow-lg overflow-hidden">
           <div className="bg-[#164675] px-6 py-6 text-white text-center">
-            <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center mx-auto mb-3">
-              <PixelCharacter character="praewa" size={52} label="น้องแพร" />
+            <div className="w-20 h-20 rounded-full bg-white p-1.5 shadow-md mx-auto mb-3 overflow-hidden flex items-center justify-center">
+              <img
+                src={HR_MASCOT_URL}
+                alt="มาสคอต สบท. สตง."
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain rounded-full"
+              />
             </div>
-            <h1 className="text-lg font-semibold">ระบบหลังบ้านเจ้าหน้าที่ สบท.</h1>
-            <p className="text-xs text-white/80 mt-1">
-              {settings.appName} Cloud CMS · สตง.
+            <h1 className="text-lg font-bold tracking-tight">ระบบหลังบ้านเจ้าหน้าที่ สบท.</h1>
+            <p className="text-xs text-sky-200 mt-1">
+              {settings.appName} Admin Console · สตง.
             </p>
           </div>
 
-          <div className="p-6 space-y-5 text-center">
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium text-slate-800">
-                เข้าสู่ระบบด้วยบัญชี Google ผู้ดูแลระบบ
-              </p>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                เพื่อความปลอดภัยของฐานข้อมูลกลางและการควบคุมหน้าจอทีวี (/tv) กรุณายืนยันตัวตนเจ้าหน้าที่ สบท. สตง.
+          <div className="p-6 space-y-5">
+            <div className="text-center space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+                <Lock className="w-4 h-4 text-[#2878c2]" />
+                <span>กรอกรหัสผ่านผู้ดูแลระบบ 4 หลัก</span>
+              </div>
+              <p className="text-xs text-slate-500">
+                พิมพ์ตัวเลขจากแป้นพิมพ์หรือกดปุ่มด้านล่างเพื่อเข้าสู่ระบบจัดการ
               </p>
             </div>
 
-            {authError && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800">
-                {authError}
+            {/* 4 PIN Dots */}
+            <div className="flex items-center justify-center gap-3.5 py-1">
+              {[0, 1, 2, 3].map((idx) => {
+                const filled = idx < pinInput.length;
+                return (
+                  <div
+                    key={idx}
+                    className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center font-mono text-2xl font-bold transition-all ${
+                      filled
+                        ? 'border-[#2878c2] bg-[#eff6fc] text-[#164675] scale-105'
+                        : 'border-slate-200 bg-slate-50 text-slate-300'
+                    }`}
+                  >
+                    {filled ? '•' : ''}
+                  </div>
+                );
+              })}
+            </div>
+
+            {pinError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-800 text-center">
+                {pinError}
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => void handleGoogleSignIn()}
-              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#2878c2] hover:bg-[#1f63a3] text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 transition-colors shadow-xs"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>เข้าสู่ระบบด้วย Google</span>
-            </button>
-
-            <p className="text-[11px] text-slate-400">
-              สิทธิ์ผู้ดูแลหลัก: <span className="font-mono">{BOOTSTRAP_ADMIN_EMAIL}</span>
-            </p>
+            {/* Keypad */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {digits.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => handleAppendDigit(d)}
+                  className="min-h-[52px] rounded-xl border border-slate-200 bg-white hover:bg-[#eff6fc] hover:border-[#2878c2]/40 active:scale-95 text-lg font-mono font-bold text-slate-800 transition-all"
+                >
+                  {d}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setPinInput('');
+                  setPinError('');
+                }}
+                className="min-h-[52px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition-colors"
+              >
+                ล้างค่า
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAppendDigit('0')}
+                className="min-h-[52px] rounded-xl border border-slate-200 bg-white hover:bg-[#eff6fc] hover:border-[#2878c2]/40 active:scale-95 text-lg font-mono font-bold text-slate-800 transition-all"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                onClick={handleBackspace}
+                aria-label="ลบตัวเลข"
+                className="min-h-[52px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:text-rose-700 text-slate-600 flex items-center justify-center transition-colors"
+              >
+                <Delete className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  // --- UNAUTHORIZED ACCOUNT SCREEN ---
-  if (!isAdminAuthorized) {
-    return (
-      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-sm p-6 text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
-            <ShieldAlert className="w-6 h-6" />
-          </div>
-          <h1 className="text-lg font-semibold text-slate-900">บัญชีนี้ไม่มีสิทธิ์ผู้ดูแลระบบ</h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            บัญชี <strong className="font-mono text-slate-900">{authUser.email}</strong>{' '}
-            ไม่ได้รับสิทธิ์เข้าถึงระบบหลังบ้าน สบท. สตง. กรุณาเข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่ที่ได้รับอนุญาต (
-            <span className="font-mono">{BOOTSTRAP_ADMIN_EMAIL}</span>)
-          </p>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>ออกจากระบบและสลับบัญชี Google</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // --- ADMIN CMS WORKSPACE (7 FULL MODULES) ---
+  // --- ADMIN CMS WORKSPACE (7 FULL MODULES WITH DISTINCT COLOR CODING) ---
   const sidebarItems: {
     id: AdminTabId;
     label: string;
     icon: React.FC<{ className?: string }>;
+    activeBg: string;
+    activeText: string;
+    iconColor: string;
+    headerBar: string;
   }[] = [
-    { id: 'queue', label: 'จัดการคิวรายงานตัว & ทีวี', icon: Users },
-    { id: 'announcements', label: 'ประกาศ รูปหน้าแรก & แจ้งเตือน', icon: Megaphone },
-    { id: 'documents', label: 'เอกสาร & Google Drive', icon: FileText },
-    { id: 'content', label: 'วิดีโอ คู่มือ & FAQ', icon: PlayCircle },
-    { id: 'units', label: 'หน่วยงานและบ้านพัก', icon: Building2 },
-    { id: 'analytics', label: 'สถิติการเรียนรู้ & CSV', icon: BarChart3 },
-    { id: 'settings', label: 'ตั้งค่าระบบ & สำรองข้อมูล', icon: Settings2 },
+    {
+      id: 'queue',
+      label: 'จัดการคิวรายงานตัว & ทีวี',
+      icon: Users,
+      activeBg: 'bg-[#eff6fc] border-[#2878c2]/30',
+      activeText: 'text-[#164675]',
+      iconColor: 'text-[#2878c2]',
+      headerBar: 'bg-[#1e5fa8]',
+    },
+    {
+      id: 'announcements',
+      label: 'ประกาศ รูปหน้าแรก & แจ้งเตือน',
+      icon: Megaphone,
+      activeBg: 'bg-rose-50 border-rose-200',
+      activeText: 'text-rose-900',
+      iconColor: 'text-rose-600',
+      headerBar: 'bg-rose-700',
+    },
+    {
+      id: 'documents',
+      label: 'เอกสาร & Google Drive',
+      icon: FileText,
+      activeBg: 'bg-emerald-50 border-emerald-200',
+      activeText: 'text-emerald-900',
+      iconColor: 'text-emerald-600',
+      headerBar: 'bg-emerald-700',
+    },
+    {
+      id: 'content',
+      label: 'วิดีโอ คู่มือ & FAQ',
+      icon: PlayCircle,
+      activeBg: 'bg-amber-50 border-amber-200',
+      activeText: 'text-amber-950',
+      iconColor: 'text-amber-600',
+      headerBar: 'bg-amber-600',
+    },
+    {
+      id: 'units',
+      label: 'หน่วยงานและบ้านพัก',
+      icon: Building2,
+      activeBg: 'bg-indigo-50 border-indigo-200',
+      activeText: 'text-indigo-900',
+      iconColor: 'text-indigo-600',
+      headerBar: 'bg-indigo-700',
+    },
+    {
+      id: 'analytics',
+      label: 'สถิติการเรียนรู้ & CSV',
+      icon: BarChart3,
+      activeBg: 'bg-teal-50 border-teal-200',
+      activeText: 'text-teal-900',
+      iconColor: 'text-teal-600',
+      headerBar: 'bg-teal-700',
+    },
+    {
+      id: 'settings',
+      label: 'ตั้งค่าระบบ & รหัสผ่าน',
+      icon: Settings2,
+      activeBg: 'bg-slate-100 border-slate-300',
+      activeText: 'text-slate-900',
+      iconColor: 'text-slate-700',
+      headerBar: 'bg-slate-800',
+    },
   ];
 
-  const activeTitle =
-    sidebarItems.find((i) => i.id === activeTab)?.label || 'จัดการระบบ';
+  const activeItem =
+    sidebarItems.find((i) => i.id === activeTab) || sidebarItems[0];
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex flex-col lg:flex-row">
       {/* Sidebar */}
-      <aside className="lg:w-64 lg:shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between">
+      <aside className="lg:w-68 lg:shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between">
         <div>
-          <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-lg bg-[#eff6fc] border border-[#2878c2]/20 flex items-center justify-center shrink-0 overflow-hidden">
-              <PixelCharacter character="phum" size={32} label="พี่ภูมิ" />
+          <div className="h-16 px-5 border-b border-slate-200 flex items-center gap-3">
+            <span className="w-10 h-10 rounded-full bg-[#eff6fc] border border-[#2878c2]/25 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src={HR_MASCOT_URL}
+                alt="มาสคอต สบท."
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain rounded-full"
+              />
             </span>
             <div className="min-w-0">
-              <div className="font-semibold text-sm text-slate-900 truncate">
+              <div className="font-bold text-sm text-slate-900 truncate">
                 {settings.appName} CMS
               </div>
               <div className="text-[11px] text-slate-500 truncate">
@@ -324,7 +418,7 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
 
-          <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
+          <nav className="p-3 flex lg:flex-col gap-1.5 overflow-x-auto">
             {sidebarItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -333,15 +427,15 @@ export const AdminPage: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-medium flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'bg-[#eff6fc] text-[#194f82] font-semibold'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? `${item.activeBg} ${item.activeText} font-semibold`
+                      : 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[#2878c2]' : 'text-slate-400'
+                      active ? item.iconColor : 'text-slate-400'
                     }`}
                   />
                   <span>{item.label}</span>
@@ -352,43 +446,41 @@ export const AdminPage: React.FC = () => {
         </div>
 
         <div className="hidden lg:block p-4 border-t border-slate-100 space-y-2">
-          <div className="px-2 pb-1 text-[11px] text-slate-500 truncate">
-            ผู้ดูแล: <span className="font-mono text-slate-700">{authUser.email}</span>
-          </div>
-
           <a
             href="/tv"
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 flex items-center justify-between transition-colors"
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-[#091829] hover:bg-[#10253d] text-xs font-semibold text-white flex items-center justify-between transition-colors"
           >
             <span className="flex items-center gap-2">
-              <Monitor className="w-4 h-4 text-[#2878c2]" />
+              <Monitor className="w-4 h-4 text-amber-300" />
               เปิดหน้าจอทีวี (/tv)
             </span>
-            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+            <ExternalLink className="w-3.5 h-3.5 text-sky-300" />
           </a>
 
           <button
             type="button"
-            onClick={() => void handleLogout()}
+            onClick={handleLogout}
             className="w-full min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-700 flex items-center gap-2 transition-colors"
           >
             <LogOut className="w-4 h-4" />
-            <span>ออกจากระบบ</span>
+            <span>ล็อกหน้าจอหลังบ้าน</span>
           </button>
         </div>
       </aside>
 
       {/* Main Workspace */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-5 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header
+          className={`${activeItem.headerBar} text-white px-5 sm:px-8 py-4 flex items-center justify-between gap-4 sticky top-0 z-20 shadow-xs transition-colors`}
+        >
           <div className="min-w-0">
-            <div className="text-xs text-slate-400">
-              {settings.appName} / หลังบ้าน สบท. สตง. (Cloud Real-Time)
+            <div className="text-xs text-white/75">
+              {settings.appName} / ระบบหลังบ้าน สบท. สตง.
             </div>
-            <h1 className="text-base sm:text-lg font-semibold text-slate-900 truncate">
-              {activeTitle}
+            <h1 className="text-base sm:text-xl font-bold truncate">
+              {activeItem.label}
             </h1>
           </div>
 
@@ -397,9 +489,9 @@ export const AdminPage: React.FC = () => {
               href="/tv"
               target="_blank"
               rel="noopener noreferrer"
-              className="lg:hidden min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="lg:hidden min-h-[40px] px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Monitor className="w-4 h-4 text-[#2878c2]" />
+              <Monitor className="w-4 h-4 text-amber-300" />
               <span>จอทีวี /tv</span>
             </a>
 
@@ -407,17 +499,17 @@ export const AdminPage: React.FC = () => {
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
-              <span>ดูหน้าผู้บรรจุใหม่</span>
-              <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+              <span>ดูหน้าข้าราชการใหม่</span>
+              <ExternalLink className="w-3.5 h-3.5 text-white/80" />
             </a>
 
             <button
               type="button"
-              onClick={() => void handleLogout()}
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:text-rose-700"
-              aria-label="ออกจากระบบ"
+              onClick={handleLogout}
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white/15 text-white hover:bg-rose-600"
+              aria-label="ล็อกหน้าจอหลังบ้าน"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -446,7 +538,15 @@ export const AdminPage: React.FC = () => {
             <AdminQueueTab
               queue={queue}
               units={units}
-              defaultBatchCode={settings.defaultBatchCode}
+              tvDisplayMode={settings.tvDisplayMode}
+              onChangeTvDisplayMode={(mode) =>
+                runMutation(
+                  () => saveAppSettings({ ...settings, tvDisplayMode: mode }),
+                  mode === 'loop'
+                    ? 'สลับหน้าจอทีวี (/tv) เป็นโหมดวนรายชื่อและสังกัดอัตโนมัติแล้ว'
+                    : 'สลับหน้าจอทีวี (/tv) เป็นโหมดเรียกคิวสดแล้ว'
+                )
+              }
               onCallNext={() => runMutation(() => callNextQueue(queue))}
               onCallSpecific={(id) => runMutation(() => callSpecificQueue(id, queue))}
               onRecall={(id) => runMutation(() => recallQueue(id, queue))}
@@ -467,7 +567,7 @@ export const AdminPage: React.FC = () => {
               }) =>
                 runMutation(
                   () => addQueueEntry(entry, queue),
-                  'เพิ่มคิวรายงานตัวลงฐานข้อมูลแล้ว'
+                  'เพิ่มรายชื่อลงคิวรายงานตัวเรียบร้อยแล้ว'
                 )
               }
             />
@@ -541,7 +641,6 @@ export const AdminPage: React.FC = () => {
           {activeTab === 'settings' && (
             <AdminSettingsTab
               settings={settings}
-              adminEmail={authUser.email || ''}
               cmsData={{
                 units,
                 documents,
@@ -551,9 +650,7 @@ export const AdminPage: React.FC = () => {
                 announcements,
                 queue,
               }}
-              onSaveSettings={(next) =>
-                runMutation(() => saveAppSettings(next))
-              }
+              onSaveSettings={(next) => runMutation(() => saveAppSettings(next))}
             />
           )}
         </main>

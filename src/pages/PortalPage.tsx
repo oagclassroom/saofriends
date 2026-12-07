@@ -10,10 +10,8 @@ import {
   Megaphone,
   Smartphone,
   Trophy,
-  UserCog,
   X,
 } from 'lucide-react';
-import { PixelCharacter } from '../components/pixel/PixelArtEngine';
 import { AddToHomeScreenModal } from '../components/portal/AddToHomeScreenModal';
 import { ChecklistTab } from '../components/portal/ChecklistTab';
 import { HomeTab } from '../components/portal/HomeTab';
@@ -24,11 +22,11 @@ import { UnitsTab } from '../components/portal/UnitsTab';
 import { DEFAULT_APP_SETTINGS } from '../data/mockData';
 import {
   calculateProgressMetrics,
+  ensureCivilServantProfile,
   ensureNotificationServiceWorker,
   getFontSizePreference,
   getLearningState,
   getMobileNotifOptIn,
-  getUserProfile,
   saveFontSizePreference,
   saveLearningState,
   saveMobileNotifOptIn,
@@ -58,6 +56,8 @@ import {
   UserProfile,
 } from '../types/sao';
 
+const HR_MASCOT_URL = '/assets/aistudio/Gemini_Generated_Image_giaz6igiaz6igiaz_a73a7637.png';
+
 function playSoftNotifyTone(): void {
   try {
     const AudioCtx =
@@ -84,7 +84,7 @@ function playSoftNotifyTone(): void {
 }
 
 /**
- * Route 1: Onboarding Portal for New Civil Servants & Employees (/)
+ * Route 1: Onboarding Portal for Newly Appointed Civil Servants (/)
  * SECURITY: Strictly NO links, buttons, or references to /admin or /tv anywhere on this page.
  */
 export const PortalPage: React.FC = () => {
@@ -97,7 +97,8 @@ export const PortalPage: React.FC = () => {
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
 
-  const [profile, setProfile] = useState<UserProfile | null>(() => getUserProfile());
+  // Directly initialize civil-servant profile with NO first-visit login wall
+  const [profile, setProfile] = useState<UserProfile>(() => ensureCivilServantProfile());
   const [learning, setLearning] = useState<UserLearningState>(() => getLearningState());
   const [fontSize, setFontSize] = useState<FontSizePreference>(() =>
     getFontSizePreference()
@@ -118,7 +119,7 @@ export const PortalPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<MainTabId>('home');
   const [learnSubTab, setLearnSubTab] = useState<LearnSubTabId>('quest');
   const [selectedUnit, setSelectedUnit] = useState<UnitInfo | null>(null);
-  const [showProfileEdit, setShowProfileEdit] = useState(false);
+  const [showUnitPicker, setShowUnitPicker] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
 
@@ -142,12 +143,10 @@ export const PortalPage: React.FC = () => {
     }
   }, []);
 
-  // Register Service Worker early for real mobile Web Notifications
   useEffect(() => {
     void ensureNotificationServiceWorker();
   }, []);
 
-  // Real-time Cloud Firestore Subscriptions (Live Cross-Device Sync)
   useEffect(() => {
     const unsubSettings = subscribeSettings(setSettings);
     const unsubUnits = subscribeUnits((freshUnits) => {
@@ -172,7 +171,6 @@ export const PortalPage: React.FC = () => {
         return;
       }
 
-      // Detect newly created or re-pushed announcements across any device
       const prevMap = seenPushNonceRef.current;
       let triggeredItem: AnnouncementItem | null = null;
       const nextMap = new Map<string, number>();
@@ -208,7 +206,6 @@ export const PortalPage: React.FC = () => {
     };
   }, [dispatchMobilePush]);
 
-  // Deep Linking Support: /?unit=เชียงใหม่ -> auto-switch to Units tab & open unit detail
   useEffect(() => {
     if (!deepLinkUnitParam) return;
     const queryStr = deepLinkUnitParam.trim().toLowerCase();
@@ -279,7 +276,7 @@ export const PortalPage: React.FC = () => {
   }) => {
     const saved = saveUserProfile(data, documents, videos);
     setProfile(saved);
-    setShowProfileEdit(false);
+    setShowUnitPicker(false);
   };
 
   const handleToggleDoc = (docId: string) => {
@@ -416,12 +413,9 @@ export const PortalPage: React.FC = () => {
     );
   };
 
-  const effectivePersonnelType: PersonnelType = profile?.personnelType || 'civil_servant';
-
   const metrics = useMemo(
-    () =>
-      calculateProgressMetrics(learning, effectivePersonnelType, documents, videos),
-    [learning, effectivePersonnelType, documents, videos]
+    () => calculateProgressMetrics(learning, 'civil_servant', documents, videos),
+    [learning, documents, videos]
   );
 
   const assignedUnit = useMemo(
@@ -438,75 +432,119 @@ export const PortalPage: React.FC = () => {
   const fontSizeClass =
     fontSize === 'sm' ? 'sao-text-sm' : fontSize === 'lg' ? 'sao-text-lg' : 'sao-text-md';
 
-  if (!profile && !deepLinkUnitParam) {
-    return (
-      <div className={fontSizeClass}>
-        <ProfileSetupModal
-          units={units}
-          settings={settings}
-          existingProfile={null}
-          onSave={handleSaveProfile}
-        />
-      </div>
-    );
-  }
-
+  // Distinct color theme per major page tab
   const navItems: {
     id: MainTabId;
     label: string;
     mobileLabel: string;
     icon: React.FC<{ className?: string }>;
+    desktopActive: string;
+    mobileActive: string;
+    progressBar: string;
+    progressText: string;
+    pageBg: string;
   }[] = [
-    { id: 'home', label: 'หน้าแรก', mobileLabel: 'หน้าแรก', icon: Home },
-    { id: 'checklist', label: 'เตรียมเอกสาร', mobileLabel: 'เอกสาร', icon: ClipboardCheck },
-    { id: 'units', label: 'หน่วยบรรจุและที่พัก', mobileLabel: 'ที่พัก', icon: Building2 },
-    { id: 'learn', label: 'เรียนรู้ & มินิเกม', mobileLabel: 'เรียนรู้', icon: BookOpenCheck },
+    {
+      id: 'home',
+      label: 'หน้าแรก',
+      mobileLabel: 'หน้าแรก',
+      icon: Home,
+      desktopActive: 'border-[#1e5fa8] text-[#1e5fa8] bg-[#eff6fc]',
+      mobileActive: 'text-[#1e5fa8] bg-[#eff6fc]',
+      progressBar: 'bg-[#2878c2]',
+      progressText: 'text-[#1e5fa8]',
+      pageBg: 'bg-[#f4f8fc]',
+    },
+    {
+      id: 'checklist',
+      label: 'เตรียมเอกสาร',
+      mobileLabel: 'เอกสาร',
+      icon: ClipboardCheck,
+      desktopActive: 'border-emerald-700 text-emerald-800 bg-emerald-50',
+      mobileActive: 'text-emerald-700 bg-emerald-50',
+      progressBar: 'bg-emerald-600',
+      progressText: 'text-emerald-700',
+      pageBg: 'bg-[#f2fbf7]',
+    },
+    {
+      id: 'units',
+      label: 'หน่วยบรรจุและที่พัก',
+      mobileLabel: 'ที่พัก',
+      icon: Building2,
+      desktopActive: 'border-indigo-700 text-indigo-800 bg-indigo-50',
+      mobileActive: 'text-indigo-700 bg-indigo-50',
+      progressBar: 'bg-indigo-600',
+      progressText: 'text-indigo-700',
+      pageBg: 'bg-[#f4f5fe]',
+    },
+    {
+      id: 'learn',
+      label: 'เรียนรู้ & มินิเกม',
+      mobileLabel: 'เรียนรู้',
+      icon: BookOpenCheck,
+      desktopActive: 'border-amber-600 text-amber-800 bg-amber-50',
+      mobileActive: 'text-amber-700 bg-amber-50',
+      progressBar: 'bg-amber-500',
+      progressText: 'text-amber-700',
+      pageBg: 'bg-[#fdfaf3]',
+    },
   ];
 
+  const activeTheme = navItems.find((i) => i.id === activeTab) || navItems[0];
+
   return (
-    <div className={`min-h-screen bg-[#f8fafc] text-slate-900 pb-24 md:pb-12 ${fontSizeClass}`}>
+    <div
+      className={`min-h-screen ${activeTheme.pageBg} text-slate-900 pb-24 md:pb-12 transition-colors duration-200 ${fontSizeClass}`}
+    >
       {/* Sticky Top App Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-          {/* Zone 1: Brand Title with tiny pixel mascot avatar */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-2xs">
+        <div className="max-w-5xl mx-auto px-4 h-15 flex items-center justify-between gap-3">
+          {/* Zone 1: Brand Title with Official HR Mascot */}
           <button
             type="button"
             onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
           >
-            <span className="w-8 h-8 rounded-lg bg-[#eff6fc] border border-[#2878c2]/20 flex items-center justify-center shrink-0 overflow-hidden">
-              <PixelCharacter character="phum" size={30} label="พี่ภูมิ" />
+            <span className="w-9 h-9 rounded-full bg-[#eff6fc] border border-[#2878c2]/25 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src={HR_MASCOT_URL}
+                alt="มาสคอต สบท. สตง."
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain rounded-full"
+              />
             </span>
-            <span className="font-semibold text-base tracking-tight text-slate-900">
+            <span className="font-bold text-base tracking-tight text-[#164675]">
               {settings.appName}
             </span>
           </button>
 
-          {/* Zone 2: Desktop Single-Line Navigation Links */}
+          {/* Zone 2: Desktop Single-Line Color-Coded Navigation Tabs */}
           <nav
             aria-label="เมนูหลัก"
-            className="hidden md:flex items-center gap-6 text-sm font-medium"
+            className="hidden md:flex items-center gap-1.5 text-sm font-medium"
           >
             {navItems.map((item) => {
+              const Icon = item.icon;
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 ${
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border-b-2 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     active
-                      ? 'border-[#2878c2] text-[#2878c2] font-semibold'
-                      : 'border-transparent text-slate-600 hover:text-slate-900'
+                      ? `${item.desktopActive} font-semibold`
+                      : 'border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
-                  {item.label}
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: Compact Utility Controls (Font size, Install Guide, Notifications, Profile) */}
+          {/* Zone 3: Compact Utility Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
             <div
               role="group"
@@ -540,9 +578,9 @@ export const PortalPage: React.FC = () => {
               type="button"
               onClick={() => setShowInstallGuide(true)}
               aria-label="วิธีเพิ่มลงหน้าจอมือถือ"
-              className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center gap-1 text-xs font-medium whitespace-nowrap transition-colors"
+              className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 text-slate-700 flex items-center justify-center gap-1 text-xs font-medium whitespace-nowrap transition-colors"
             >
-              <Smartphone className="w-4 h-4 text-[#2878c2]" />
+              <Smartphone className="w-4 h-4 text-indigo-600" />
               <span className="hidden lg:inline">เพิ่มลงจอ</span>
             </button>
 
@@ -550,9 +588,9 @@ export const PortalPage: React.FC = () => {
               type="button"
               onClick={() => setShowNotifications(true)}
               aria-label="เปิดข่าวประกาศและการแจ้งเตือน"
-              className="relative min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors"
+              className="relative min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-700 flex items-center justify-center transition-colors"
             >
-              <Bell className="w-4 h-4 text-[#2878c2]" />
+              <Bell className="w-4 h-4 text-rose-600" />
               {unreadAnnouncementsCount > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                   {unreadAnnouncementsCount}
@@ -560,14 +598,16 @@ export const PortalPage: React.FC = () => {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowProfileEdit(true)}
-              aria-label="ตั้งค่าโปรไฟล์บุคลากร"
-              className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors"
-            >
-              <UserCog className="w-4 h-4 text-[#2878c2]" />
-            </button>
+            {units.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowUnitPicker(true)}
+                aria-label="เลือกสังกัดหรือหน่วยบรรจุ"
+                className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 text-slate-700 flex items-center justify-center transition-colors"
+              >
+                <Building2 className="w-4 h-4 text-indigo-600" />
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -575,20 +615,21 @@ export const PortalPage: React.FC = () => {
       {/* Live Push Notification Toast Banner when Admin posts/pushes an announcement */}
       {liveToast && (
         <div className="fixed top-16 left-4 right-4 z-50 max-w-lg mx-auto">
-          <div className="rounded-2xl bg-[#164675] text-white shadow-xl border border-white/15 p-4 flex items-start gap-3">
+          <div className="rounded-2xl bg-rose-700 text-white shadow-xl border border-white/15 p-4 flex items-start gap-3">
             {liveToast.imageDataUrl ? (
               <img
                 src={liveToast.imageDataUrl}
                 alt={liveToast.title}
+                referrerPolicy="no-referrer"
                 className="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/20"
               />
             ) : (
-              <div className="w-9 h-9 rounded-xl bg-amber-400 text-[#0c2640] flex items-center justify-center shrink-0 mt-0.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-300 text-slate-950 flex items-center justify-center shrink-0 mt-0.5">
                 <Megaphone className="w-5 h-5" />
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-amber-300">
+              <div className="text-xs font-semibold text-amber-200">
                 แจ้งเตือนประกาศใหม่จาก สบท. สตง.
               </div>
               <div className="text-sm font-semibold leading-snug mt-0.5">
@@ -604,7 +645,7 @@ export const PortalPage: React.FC = () => {
                   setLiveToast(null);
                   setShowNotifications(true);
                 }}
-                className="mt-2 text-xs font-semibold text-amber-300 underline"
+                className="mt-2 text-xs font-semibold text-amber-200 underline"
               >
                 เปิดอ่านรายละเอียด
               </button>
@@ -623,7 +664,7 @@ export const PortalPage: React.FC = () => {
 
       {/* Main Content Container */}
       <main className="max-w-5xl mx-auto px-4 pt-4 sm:pt-6 space-y-5">
-        {/* Mobile Font Size Quick Switcher (shown on narrow screens below header) */}
+        {/* Mobile Font Size Quick Switcher */}
         <div className="flex sm:hidden items-center justify-between gap-2 text-xs text-slate-600">
           <span>ขนาดตัวอักษร:</span>
           <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5">
@@ -650,34 +691,18 @@ export const PortalPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Non-blocking Profile Setup Prompt if arrived via QR Deep Link without profile yet */}
-        {!profile && (
-          <div className="rounded-xl bg-[#eff6fc] border border-[#2878c2]/25 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm text-[#164675]">
-              ตั้งค่าประเภทบุคลากร (ข้าราชการ/ลูกจ้าง) เพื่อรับข้อมูลสิทธิสวัสดิการและบันทึกความคืบหน้าของคุณ
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowProfileEdit(true)}
-              className="min-h-[40px] px-4 py-2 rounded-lg bg-[#2878c2] text-white text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              ตั้งค่าโปรไฟล์
-            </button>
-          </div>
-        )}
-
         {/* Top Overall Progress Bar Strip */}
         <section
           aria-label="ความคืบหน้าโดยรวม"
-          className="rounded-2xl bg-white border border-slate-200 px-4 py-3.5 sm:px-5 sm:py-4"
+          className="rounded-2xl bg-white border border-slate-200 px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-700">
-              <span>ความพร้อมการปฐมนิเทศโดยรวม</span>
+              <span>ความพร้อมข้าราชการบรรจุใหม่</span>
               <span aria-hidden="true" className="text-slate-300">
                 ·
               </span>
-              <span className="font-bold text-[#2878c2] tabular-nums">
+              <span className={`font-bold tabular-nums ${activeTheme.progressText}`}>
                 {metrics.overallPct}%
               </span>
             </div>
@@ -699,7 +724,7 @@ export const PortalPage: React.FC = () => {
 
           <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
             <div
-              className="h-full bg-[#2878c2] rounded-full transition-all duration-300"
+              className={`h-full rounded-full transition-all duration-300 ${activeTheme.progressBar}`}
               style={{ width: `${metrics.overallPct}%` }}
             />
           </div>
@@ -708,7 +733,6 @@ export const PortalPage: React.FC = () => {
         {/* Active Tab View */}
         {activeTab === 'home' && (
           <HomeTab
-            profile={profile}
             settings={settings}
             assignedUnit={assignedUnit}
             announcements={announcements}
@@ -730,7 +754,6 @@ export const PortalPage: React.FC = () => {
         {activeTab === 'checklist' && (
           <ChecklistTab
             documents={documents}
-            personnelType={effectivePersonnelType}
             checkedDocIds={learning.checkedDocIds}
             onToggleDoc={handleToggleDoc}
           />
@@ -739,7 +762,6 @@ export const PortalPage: React.FC = () => {
         {activeTab === 'units' && (
           <UnitsTab
             units={units}
-            personnelType={effectivePersonnelType}
             selectedUnit={selectedUnit}
             onSelectUnit={handleCloseUnitModal}
           />
@@ -753,7 +775,6 @@ export const PortalPage: React.FC = () => {
             videos={videos}
             systemGuides={systemGuides}
             faqs={faqs}
-            personnelType={effectivePersonnelType}
             learning={learning}
             onCompleteStage={handleCompleteStage}
             onCompleteMiniGame={handleCompleteMiniGame}
@@ -769,16 +790,16 @@ export const PortalPage: React.FC = () => {
       <footer className="max-w-5xl mx-auto px-4 mt-10 pb-4 text-center space-y-1">
         <p className="text-xs font-medium text-slate-600">{settings.organizationCredit}</p>
         <p className="text-[11px] text-slate-400">
-          {settings.appName} · ระบบรับรายงานตัว ปฐมนิเทศ และเรียนรู้แบบปฏิสัมพันธ์
+          {settings.appName} · ระบบรับรายงานตัว ปฐมนิเทศ และเรียนรู้สำหรับข้าราชการบรรจุใหม่ สตง.
         </p>
       </footer>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Mobile Bottom Navigation Bar (Color-Coded Active States) */}
       <nav
         aria-label="เมนูด้านล่าง"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
       >
-        <div className="grid grid-cols-4 h-16 items-center max-w-lg mx-auto">
+        <div className="grid grid-cols-4 h-16 items-center max-w-lg mx-auto px-1.5 gap-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -790,12 +811,12 @@ export const PortalPage: React.FC = () => {
                   setActiveTab(item.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors ${
-                  active ? 'text-[#2878c2]' : 'text-slate-500'
+                className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-1 transition-colors ${
+                  active ? `${item.mobileActive} font-semibold` : 'text-slate-500'
                 }`}
               >
                 <Icon className={`w-5 h-5 ${active ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
-                <span className="text-[11px] font-medium tracking-tight leading-none whitespace-nowrap">
+                <span className="text-[11px] tracking-tight leading-none whitespace-nowrap">
                   {item.mobileLabel}
                 </span>
               </button>
@@ -804,14 +825,13 @@ export const PortalPage: React.FC = () => {
         </div>
       </nav>
 
-      {/* Modals & Drawers */}
-      {showProfileEdit && (
+      {/* Optional Unit Picker Modal (Only when HR has added units) */}
+      {showUnitPicker && (
         <ProfileSetupModal
           units={units}
           settings={settings}
           existingProfile={profile}
-          isModal
-          onClose={() => setShowProfileEdit(false)}
+          onClose={() => setShowUnitPicker(false)}
           onSave={handleSaveProfile}
         />
       )}

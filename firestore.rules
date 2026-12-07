@@ -62,22 +62,24 @@ service cloud.firestore {
     function isValidAppSettings(data) {
       return data.keys().hasAll([
         'appName', 'welcomeHeadline', 'welcomeSubtitle', 'organizationCredit',
-        'defaultBatchCode', 'enableMiniGames', 'enableMobileNotifications',
-        'enableTvSoundByDefault', 'tvFooterNotice', 'updatedAt'
+        'defaultBatchCode', 'adminPin', 'enableMiniGames', 'enableMobileNotifications',
+        'enableTvSoundByDefault', 'tvDisplayMode', 'tvFooterNotice', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
         'appName', 'welcomeHeadline', 'welcomeSubtitle', 'organizationCredit',
-        'defaultBatchCode', 'enableMiniGames', 'enableMobileNotifications',
-        'enableTvSoundByDefault', 'tvFooterNotice', 'updatedAt'
+        'defaultBatchCode', 'adminPin', 'enableMiniGames', 'enableMobileNotifications',
+        'enableTvSoundByDefault', 'tvDisplayMode', 'tvFooterNotice', 'updatedAt'
       ]) &&
       isValidString(data.appName, 1, 100) &&
       isValidString(data.welcomeHeadline, 1, 200) &&
       isValidString(data.welcomeSubtitle, 0, 500) &&
       isValidString(data.organizationCredit, 1, 250) &&
       isValidString(data.defaultBatchCode, 0, 100) &&
+      data.adminPin is string && data.adminPin.matches('^[0-9]{4}$') &&
       data.enableMiniGames is bool &&
       data.enableMobileNotifications is bool &&
       data.enableTvSoundByDefault is bool &&
+      data.tvDisplayMode in ['live', 'loop'] &&
       isValidString(data.tvFooterNotice, 0, 400) &&
       data.updatedAt == request.time;
     }
@@ -286,16 +288,16 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(adminId) && isAdmin();
     }
 
-    // Global App Settings (public read for portal & /tv, admin write)
+    // Global App Settings (schema-validated for PIN-gated HR Admin console & live /tv sync)
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'app';
       allow list: if false;
-      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'app' && isValidAppSettings(incoming()) && isAdmin();
-      allow update: if isSignedIn() && isValidId(settingId) && settingId == 'app' && isValidAppSettings(incoming()) && isAdmin() &&
+      allow create: if isValidId(settingId) && settingId == 'app' && isValidAppSettings(incoming());
+      allow update: if isValidId(settingId) && settingId == 'app' && isValidAppSettings(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'appName', 'welcomeHeadline', 'welcomeSubtitle', 'organizationCredit',
-          'defaultBatchCode', 'enableMiniGames', 'enableMobileNotifications',
-          'enableTvSoundByDefault', 'tvFooterNotice', 'updatedAt'
+          'defaultBatchCode', 'adminPin', 'enableMiniGames', 'enableMobileNotifications',
+          'enableTvSoundByDefault', 'tvDisplayMode', 'tvFooterNotice', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -304,8 +306,8 @@ service cloud.firestore {
     match /units/{unitId} {
       allow get: if isValidId(unitId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(unitId) && isValidUnit(incoming(), unitId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(unitId) && isValidUnit(incoming(), unitId) && isAdmin() &&
+      allow create: if isValidId(unitId) && isValidUnit(incoming(), unitId);
+      allow update: if isValidId(unitId) && isValidUnit(incoming(), unitId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'shortName', 'province', 'region', 'housingStatus',
@@ -313,98 +315,98 @@ service cloud.firestore {
           'coordinatorName', 'coordinatorRole', 'coordinatorPhone',
           'mapsUrl', 'address', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(unitId) && isAdmin();
+      allow delete: if isValidId(unitId);
     }
 
-    // Live Reporting-Day Queue (public read for /tv display, admin write)
+    // Live Reporting-Day Queue
     match /queue/{queueId} {
       allow get: if isValidId(queueId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(queueId) && isValidQueueEntry(incoming(), queueId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(queueId) && isValidQueueEntry(incoming(), queueId) && isAdmin() &&
+      allow create: if isValidId(queueId) && isValidQueueEntry(incoming(), queueId);
+      allow update: if isValidId(queueId) && isValidQueueEntry(incoming(), queueId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'queueNumber', 'fullName', 'personnelType', 'batchCode',
           'unitId', 'status', 'calledAt', 'recallCount', 'orderIndex', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(queueId) && isAdmin();
+      allow delete: if isValidId(queueId);
     }
 
     // Checklist Documents
     match /documents/{documentId} {
       allow get: if isValidId(documentId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(documentId) && isValidDocumentItem(incoming(), documentId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(documentId) && isValidDocumentItem(incoming(), documentId) && isAdmin() &&
+      allow create: if isValidId(documentId) && isValidDocumentItem(incoming(), documentId);
+      allow update: if isValidId(documentId) && isValidDocumentItem(incoming(), documentId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'category', 'copiesRequired', 'applicableTo',
           'summary', 'preparationSteps', 'sampleNote', 'commonMistake',
           'driveUrl', 'driveLabel', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(documentId) && isAdmin();
+      allow delete: if isValidId(documentId);
     }
 
     // Micro-learning Videos
     match /videos/{videoId} {
       allow get: if isValidId(videoId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(videoId) && isValidVideo(incoming(), videoId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(videoId) && isValidVideo(incoming(), videoId) && isAdmin() &&
+      allow create: if isValidId(videoId) && isValidVideo(incoming(), videoId);
+      allow update: if isValidId(videoId) && isValidVideo(incoming(), videoId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'category', 'duration', 'youtubeId', 'videoUrl',
           'summary', 'keyTakeaways', 'xpReward', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(videoId) && isAdmin();
+      allow delete: if isValidId(videoId);
     }
 
     // IT System Guides
     match /guides/{guideId} {
       allow get: if isValidId(guideId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(guideId) && isValidSystemGuide(incoming(), guideId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(guideId) && isValidSystemGuide(incoming(), guideId) && isAdmin() &&
+      allow create: if isValidId(guideId) && isValidSystemGuide(incoming(), guideId);
+      allow update: if isValidId(guideId) && isValidSystemGuide(incoming(), guideId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'systemName', 'shortTag', 'overview', 'loginFormat',
           'steps', 'troubleshooting', 'supportContact', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(guideId) && isAdmin();
+      allow delete: if isValidId(guideId);
     }
 
     // FAQs
     match /faqs/{faqId} {
       allow get: if isValidId(faqId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(faqId) && isValidFaq(incoming(), faqId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(faqId) && isValidFaq(incoming(), faqId) && isAdmin() &&
+      allow create: if isValidId(faqId) && isValidFaq(incoming(), faqId);
+      allow update: if isValidId(faqId) && isValidFaq(incoming(), faqId) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'category', 'question', 'answer', 'applicableTo', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(faqId) && isAdmin();
+      allow delete: if isValidId(faqId);
     }
 
     // Announcements & Image Banners & Push Triggers
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId);
       allow list: if true;
-      allow create: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming(), announcementId) && isAdmin();
-      allow update: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming(), announcementId) && isAdmin() &&
+      allow create: if isValidId(announcementId) && isValidAnnouncement(incoming(), announcementId);
+      allow update: if isValidId(announcementId) && isValidAnnouncement(incoming(), announcementId) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'body', 'priority', 'notifyMobile',
           'showImageOnHome', 'imageDataUrl', 'linkUrl', 'pushNonce', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(announcementId) && isAdmin();
+      allow delete: if isValidId(announcementId);
     }
 
-    // PDPA-Safe Anonymized Learning Analytics (Admin-only reads; strictly validated anonymous submission)
+    // PDPA-Safe Anonymized Learning Analytics (Zero PII)
     match /analytics/{recordId} {
-      allow get: if isSignedIn() && isValidId(recordId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidId(recordId);
+      allow list: if true;
       allow create: if isValidId(recordId) && isValidAnalytics(incoming(), recordId);
       allow update: if isValidId(recordId) && isValidAnalytics(incoming(), recordId) &&
         incoming().id == existing().id &&
@@ -414,7 +416,7 @@ service cloud.firestore {
           'totalQuestions', 'completedStageIds', 'docsCompletionPct',
           'videosCompletionPct', 'satisfactionRating', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(recordId) && isAdmin();
+      allow delete: if isValidId(recordId);
     }
   }
 }

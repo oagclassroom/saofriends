@@ -19,6 +19,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import heroBannerImg from '../../assets/images/hero_sao_friends_banner_1796648836294.jpg';
 import { BADGE_DEFINITIONS } from '../../data/mockData';
 import {
   AnnouncementItem,
@@ -26,17 +27,12 @@ import {
   LearnSubTabId,
   MainTabId,
   UnitInfo,
-  UserProfile,
 } from '../../types/sao';
-import {
-  PixelBadgeArt,
-  PixelCharacter,
-  PixelHeroDiorama,
-  StoryDialogueBar,
-} from '../pixel/PixelArtEngine';
+import { PixelBadgeArt, PixelCharacter } from '../pixel/PixelArtEngine';
+
+const HR_MASCOT_URL = '/assets/aistudio/Gemini_Generated_Image_giaz6igiaz6igiaz_a73a7637.png';
 
 interface HomeTabProps {
-  profile: UserProfile | null;
   settings: AppSettings;
   assignedUnit: UnitInfo | undefined;
   announcements: AnnouncementItem[];
@@ -62,7 +58,6 @@ interface HomeTabProps {
 }
 
 export const HomeTab: React.FC<HomeTabProps> = ({
-  profile,
   settings,
   assignedUnit,
   announcements,
@@ -73,20 +68,19 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   onOpenAnnouncements,
 }) => {
   const [zoomedPoster, setZoomedPoster] = useState<AnnouncementItem | null>(null);
-  const isCivilServant = !profile || profile.personnelType === 'civil_servant';
+  const [bannerFallback, setBannerFallback] = useState(false);
 
   const latestAnnouncement = announcements[0];
   const imageBanners = announcements.filter(
     (item) => Boolean(item.imageDataUrl) && item.showImageOnHome !== false
   );
 
-  // Dynamic storytelling tip based on user's actual progress
   const storyTip =
     metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
-      ? `ตอนนี้คุณเตรียมเอกสารไปแล้ว ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการครับ แนะนำเช็กเอกสารให้ครบก่อนวันรายงานตัว พร้อมเปิดดูตัวอย่าง PDF จาก Google Drive ได้เลย!`
+      ? `ตอนนี้คุณเตรียมเอกสารไปแล้ว ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการ แนะนำเช็กเอกสารให้ครบก่อนวันรายงานตัว พร้อมเปิดดูตัวอย่าง PDF จาก Google Drive ได้เลยครับ`
       : metrics.completedStagesCount < metrics.totalStages
-        ? `มาลุยภารกิจ ${metrics.totalStages} ด่านและมินิเกมสั้นๆ กับพี่ภูมิ เพื่อทำความเข้าใจชีวิตการทำงาน สิทธิสวัสดิการ และระบบดิจิทัลของ สตง. แบบสบายๆ กันครับ`
-        : 'สุดยอดเลยครับ! คุณพร้อมเต็มร้อยสำหรับการเริ่มต้นบทบาทใหม่ในสำนักงานการตรวจเงินแผ่นดินแล้ว พี่ภูมิขอเป็นกำลังใจให้ตลอดช่วงทดลองปฏิบัติงานครับ';
+        ? `มาลุยภารกิจ ${metrics.totalStages} ด่านและมินิเกมสั้นๆ เพื่อทำความเข้าใจชีวิตการทำงาน สิทธิสวัสดิการ และระบบดิจิทัลของ สตง. แบบเข้าใจง่ายกันครับ`
+        : 'สุดยอดเลยครับ! คุณพร้อมเต็มร้อยสำหรับการเริ่มต้นบทบาทข้าราชการบรรจุใหม่ สตง. แล้ว ขอเป็นกำลังใจให้ตลอดช่วงทดลองปฏิบัติราชการครับ';
 
   const timelinePhases = [
     {
@@ -97,11 +91,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       statusText:
         metrics.totalRelevantDocs > 0
           ? `เอกสารครบ ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการ`
-          : 'รออัปเดตรายการเอกสารจาก สบท.',
+          : 'ตรวจสอบรายการเอกสาร',
       completed: metrics.totalRelevantDocs > 0 && metrics.docsPct === 100,
       actionLabel: 'ไปเตรียมเอกสาร',
       onClick: () => onNavigateTab('checklist'),
       icon: FileCheck2,
+      cardBorder: 'border-emerald-200',
+      iconBg: 'bg-emerald-600 text-white',
+      phaseColor: 'text-emerald-700',
+      btnStyle: 'text-emerald-700 hover:bg-emerald-50',
     },
     {
       phase: 'บทที่ 2 · วันรายงานตัวและปฐมนิเทศ',
@@ -113,9 +111,13 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       actionLabel: 'เข้าสู่ภารกิจเรียนรู้',
       onClick: () => onNavigateTab('learn', 'quest'),
       icon: BookOpenCheck,
+      cardBorder: 'border-amber-200',
+      iconBg: 'bg-amber-500 text-white',
+      phaseColor: 'text-amber-700',
+      btnStyle: 'text-amber-800 hover:bg-amber-50',
     },
     {
-      phase: 'บทที่ 3 · ทดลองปฏิบัติงาน 6 เดือน',
+      phase: 'บทที่ 3 · ทดลองปฏิบัติราชการ 6 เดือน',
       title: 'ตั้งค่าระบบดิจิทัล สตง.',
       description:
         'ดูคลิปแนะนำสั้นๆ และคู่มือตั้งค่า DPIS 6, e-Office และระบบลาออนไลน์อย่างง่าย',
@@ -129,25 +131,53 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       actionLabel: 'เปิดคลิป & คู่มือ',
       onClick: () => onNavigateTab('learn', 'media'),
       icon: CalendarClock,
+      cardBorder: 'border-indigo-200',
+      iconBg: 'bg-indigo-600 text-white',
+      phaseColor: 'text-indigo-700',
+      btnStyle: 'text-indigo-700 hover:bg-indigo-50',
     },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Storytelling Pixel-Art Hero Showcase */}
-      <section className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
-        <div className="relative bg-[#dbeafa] border-b border-slate-200/80">
-          <PixelHeroDiorama />
+      {/* 1. ROYAL BLUE HERO BANNER CARD (Custom SAO FRIENDS Banner + Attached HR Mascot) */}
+      <section className="rounded-2xl bg-white border border-[#2878c2]/25 overflow-hidden shadow-xs">
+        <div className="relative bg-gradient-to-br from-[#164675] via-[#2878c2] to-[#3c95e2] border-b border-[#2878c2]/20">
+          {!bannerFallback ? (
+            <img
+              src={heroBannerImg}
+              alt="SAO FRIENDS ยินดีต้อนรับข้าราชการบรรจุใหม่ สำนักงานการตรวจเงินแผ่นดิน"
+              referrerPolicy="no-referrer"
+              onError={() => setBannerFallback(true)}
+              className="w-full aspect-[16/9] sm:aspect-[21/9] object-cover object-center block"
+            />
+          ) : (
+            <div className="w-full aspect-[16/9] sm:aspect-[21/9] flex items-center justify-between px-6 sm:px-10 text-white">
+              <div className="space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-widest text-amber-200">
+                  สำนักงานการตรวจเงินแผ่นดิน
+                </div>
+                <div className="text-3xl sm:text-5xl font-extrabold tracking-tight">
+                  SAO FRIENDS
+                </div>
+              </div>
+              <img
+                src={HR_MASCOT_URL}
+                alt="มาสคอต สบท."
+                referrerPolicy="no-referrer"
+                className="w-28 h-28 sm:w-40 sm:h-40 object-contain rounded-full bg-white p-2 shadow-lg"
+              />
+            </div>
+          )}
         </div>
 
         <div className="p-5 sm:p-6 space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-100">
             <div className="max-w-2xl">
-              <div className="text-xs font-medium text-[#2878c2]">
-                {isCivilServant ? 'ข้าราชการบรรจุใหม่ สตง.' : 'ลูกจ้างใหม่ สตง.'}
-                {profile?.batchCode ? ` · ${profile.batchCode}` : ''}
+              <div className="text-xs font-semibold text-[#1e5fa8]">
+                ข้าราชการบรรจุใหม่ · สำนักงานการตรวจเงินแผ่นดิน
               </div>
-              <h1 className="text-xl sm:text-2xl font-semibold text-slate-900 tracking-tight mt-1 text-balance">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight mt-1 text-balance">
                 {settings.welcomeHeadline}
               </h1>
               <p className="text-sm text-slate-600 mt-1 leading-relaxed">
@@ -166,36 +196,36 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               <div className="h-10 w-px bg-slate-200" />
               <div className="text-left md:text-right">
                 <div className="text-xs text-slate-500">ความพร้อมรวม</div>
-                <div className="text-2xl font-bold text-[#2878c2] tabular-nums">
+                <div className="text-2xl font-bold text-[#1e5fa8] tabular-nums">
                   {metrics.overallPct}%
                 </div>
               </div>
             </div>
           </div>
 
-          {/* 3-Part Progress Breakdown */}
+          {/* 3 Distinctly Colored Progress Tiles */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <button
               type="button"
               onClick={() => onNavigateTab('checklist')}
-              className="text-left p-4 rounded-xl bg-slate-50 hover:bg-[#eff6fc] border border-slate-200/70 transition-colors"
+              className="text-left p-4 rounded-xl bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-200 transition-colors"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-                  <ClipboardCheck className="w-4 h-4 text-[#2878c2]" />
+                <span className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                  <ClipboardCheck className="w-4 h-4 text-emerald-600" />
                   เตรียมเอกสาร
                 </span>
-                <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                <span className="text-sm font-bold text-emerald-900 tabular-nums">
                   {metrics.docsPct}%
                 </span>
               </div>
-              <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+              <div className="h-2 w-full bg-emerald-200/70 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[#2878c2] rounded-full transition-all duration-300"
+                  className="h-full bg-emerald-600 rounded-full transition-all duration-300"
                   style={{ width: `${metrics.docsPct}%` }}
                 />
               </div>
-              <p className="text-xs text-slate-500 mt-2 tabular-nums">
+              <p className="text-xs text-emerald-800/80 mt-2 tabular-nums">
                 {metrics.totalRelevantDocs > 0
                   ? `พร้อมแล้ว ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการ`
                   : 'ยังไม่มีรายการเอกสาร'}
@@ -205,24 +235,24 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('learn', 'media')}
-              className="text-left p-4 rounded-xl bg-slate-50 hover:bg-[#eff6fc] border border-slate-200/70 transition-colors"
+              className="text-left p-4 rounded-xl bg-rose-50/70 hover:bg-rose-50 border border-rose-200 transition-colors"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-                  <PlayCircle className="w-4 h-4 text-[#2878c2]" />
+                <span className="text-xs font-semibold text-rose-800 flex items-center gap-1.5">
+                  <PlayCircle className="w-4 h-4 text-rose-600" />
                   คลิปสั้นแนะนำ
                 </span>
-                <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                <span className="text-sm font-bold text-rose-900 tabular-nums">
                   {metrics.videosPct}%
                 </span>
               </div>
-              <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+              <div className="h-2 w-full bg-rose-200/70 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[#2878c2] rounded-full transition-all duration-300"
+                  className="h-full bg-rose-600 rounded-full transition-all duration-300"
                   style={{ width: `${metrics.videosPct}%` }}
                 />
               </div>
-              <p className="text-xs text-slate-500 mt-2 tabular-nums">
+              <p className="text-xs text-rose-800/80 mt-2 tabular-nums">
                 {metrics.totalVideos > 0
                   ? `ดูแล้ว ${metrics.watchedVideosCount}/${metrics.totalVideos} เรื่อง`
                   : 'ยังไม่มีคลิปวิดีโอ'}
@@ -232,24 +262,24 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('learn', 'quest')}
-              className="text-left p-4 rounded-xl bg-slate-50 hover:bg-[#eff6fc] border border-slate-200/70 transition-colors"
+              className="text-left p-4 rounded-xl bg-amber-50/75 hover:bg-amber-50 border border-amber-200 transition-colors"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
                   <Award className="w-4 h-4 text-amber-600" />
                   ภารกิจ & แบบทดสอบ
                 </span>
-                <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                <span className="text-sm font-bold text-amber-950 tabular-nums">
                   {metrics.questsPct}%
                 </span>
               </div>
-              <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
+              <div className="h-2 w-full bg-amber-200/70 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-amber-500 rounded-full transition-all duration-300"
                   style={{ width: `${metrics.questsPct}%` }}
                 />
               </div>
-              <p className="text-xs text-slate-500 mt-2 tabular-nums">
+              <p className="text-xs text-amber-900/80 mt-2 tabular-nums">
                 ผ่าน {metrics.completedStagesCount}/{metrics.totalStages} ด่าน + ทดสอบ
               </p>
             </button>
@@ -257,18 +287,21 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         </div>
       </section>
 
-      {/* Home Image Announcement Posters (Uploaded from Admin) */}
+      {/* 2. ROSE-RED IMAGE ANNOUNCEMENT SECTION (Uploaded from Admin) */}
       {imageBanners.length > 0 && (
-        <section className="space-y-3" aria-label="รูปภาพประกาศข่าวสาร">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base sm:text-lg font-semibold text-slate-900 flex items-center gap-2">
-              <ImageIcon className="w-5 h-5 text-[#2878c2]" />
+        <section
+          aria-label="รูปภาพประกาศข่าวสาร"
+          className="rounded-2xl bg-white border border-rose-200 overflow-hidden shadow-2xs"
+        >
+          <div className="px-5 py-3.5 bg-rose-700 text-white flex items-center justify-between gap-3">
+            <h2 className="text-sm sm:text-base font-bold flex items-center gap-2">
+              <ImageIcon className="w-5 h-5 text-rose-200" />
               <span>ประกาศภาพข่าวประชาสัมพันธ์ สบท.</span>
             </h2>
             <button
               type="button"
               onClick={onOpenAnnouncements}
-              className="text-xs font-semibold text-[#2878c2] hover:underline flex items-center gap-0.5"
+              className="text-xs font-semibold text-white/90 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap"
             >
               <span>ดูประกาศทั้งหมด</span>
               <ChevronRight className="w-4 h-4" />
@@ -276,14 +309,14 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           </div>
 
           <div
-            className={`grid gap-4 ${
+            className={`p-4 sm:p-5 grid gap-4 ${
               imageBanners.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'
             }`}
           >
             {imageBanners.map((banner) => (
               <article
                 key={banner.id}
-                className="rounded-2xl bg-white border border-slate-200 overflow-hidden flex flex-col justify-between shadow-xs"
+                className="rounded-2xl bg-rose-50/35 border border-rose-200/80 overflow-hidden flex flex-col justify-between"
               >
                 <button
                   type="button"
@@ -293,7 +326,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   <img
                     src={banner.imageDataUrl}
                     alt={banner.title}
-                    className="w-full max-h-[380px] object-contain bg-slate-50 mx-auto transition-transform duration-300 group-hover:scale-[1.01]"
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-[380px] object-contain bg-white mx-auto transition-transform duration-300 group-hover:scale-[1.01]"
                   />
                   <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-900/75 text-white text-xs font-medium inline-flex items-center gap-1.5 backdrop-blur-xs">
                     <ZoomIn className="w-3.5 h-3.5" />
@@ -301,7 +335,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   </span>
                 </button>
 
-                <div className="p-4 sm:p-5 space-y-1.5">
+                <div className="p-4 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span
                       className={`font-semibold ${
@@ -339,7 +373,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                       href={banner.linkUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#2878c2] hover:underline pt-1"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-rose-700 hover:underline pt-1"
                     >
                       <span>เปิดลิงก์แนบเพิ่มเติม</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -352,19 +386,19 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         </section>
       )}
 
-      {/* Latest Text Announcement Highlight Strip */}
+      {/* Latest Text Announcement Strip */}
       {latestAnnouncement && (
         <button
           type="button"
           onClick={onOpenAnnouncements}
-          className="w-full text-left rounded-2xl bg-[#eff6fc] hover:bg-[#e3effb] border border-[#2878c2]/25 p-4 flex items-center justify-between gap-4 transition-colors"
+          className="w-full text-left rounded-2xl bg-rose-50 hover:bg-rose-100/70 border border-rose-200 p-4 flex items-center justify-between gap-4 transition-colors"
         >
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#2878c2] text-white flex items-center justify-center shrink-0 mt-0.5">
+            <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 mt-0.5">
               <Megaphone className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#194f82]">
+              <div className="text-xs font-semibold text-rose-700">
                 ประกาศล่าสุดจาก สบท.
               </div>
               <div className="text-sm font-semibold text-slate-900 truncate mt-0.5">
@@ -372,162 +406,185 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               </div>
             </div>
           </div>
-          <span className="text-xs font-semibold text-[#2878c2] whitespace-nowrap shrink-0 flex items-center gap-0.5">
+          <span className="text-xs font-semibold text-rose-700 whitespace-nowrap shrink-0 flex items-center gap-0.5">
             อ่านทั้งหมด
             <ChevronRight className="w-4 h-4" />
           </span>
         </button>
       )}
 
-      {/* Storytelling Character Dialogue Card */}
-      <StoryDialogueBar
-        character="phum"
-        speakerName="พี่ภูมิ (นกฮูกพี่เลี้ยงชาว สตง.)"
-        speakerRole="เพื่อนคู่คิดบุคลากรบรรจุใหม่"
-        message={storyTip}
-        actionLabel={
-          metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
+      {/* 3. OFFICIAL HR MASCOT STORYTELLING DIALOGUE BAR */}
+      <section className="rounded-2xl bg-sky-50 border border-sky-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="flex items-center gap-3.5 flex-1 min-w-0">
+          <div className="w-16 h-16 rounded-2xl bg-white border border-sky-200 p-1 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
+            <img
+              src={HR_MASCOT_URL}
+              alt="น้อง สบท. มาสคอตสำนักบริหารทรัพยากรบุคคล"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-sm font-bold text-[#164675]">น้อง SAO HR</span>
+              <span className="text-xs text-sky-700">
+                · มาสคอตสำนักบริหารทรัพยากรบุคคล สตง.
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-700 mt-1 leading-relaxed">
+              {storyTip}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
+              ? onNavigateTab('checklist')
+              : onNavigateTab('learn', settings.enableMiniGames ? 'minigame' : 'quest')
+          }
+          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1e5fa8] hover:bg-[#164675] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
+        >
+          {metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
             ? 'ไปเช็กเอกสาร'
-            : 'เล่นมินิเกม'
-        }
-        onAction={() =>
-          metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
-            ? onNavigateTab('checklist')
-            : onNavigateTab('learn', settings.enableMiniGames ? 'minigame' : 'quest')
-        }
-      />
+            : 'เริ่มเรียนรู้เลย'}
+        </button>
+      </section>
 
-      {/* Quick Action Row: Mini-Game Spotlight + Add-to-Home-Screen Guide */}
+      {/* 4. QUICK ACTION ROW: AMBER MINI-GAME + INDIGO ADD-TO-HOME */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {settings.enableMiniGames && (
-          <section className="rounded-2xl bg-white border border-slate-200 p-5 flex items-center justify-between gap-4">
+          <section className="rounded-2xl bg-white border border-amber-200 overflow-hidden flex flex-col justify-between shadow-2xs">
+            <div className="px-4 py-2.5 bg-amber-500 text-slate-950 flex items-center justify-between text-xs font-bold">
+              <span className="flex items-center gap-1.5">
+                <Gamepad2 className="w-4 h-4" />
+                <span>มินิเกมทบทวนความรู้</span>
+              </span>
+              <span className="tabular-nums">ผ่านแล้ว {metrics.completedMiniGamesCount}/2</span>
+            </div>
+            <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
+                  <PixelCharacter character="tonkla" size={46} label="น้องต้นกล้า" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                    เกมคัดแยกแฟ้ม & เช็กชัวร์สิทธิ สตง.
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    เล่นสั้นๆ 2 นาที เข้าใจเอกสารและสิทธิประโยชน์พร้อมรับ XP
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('learn', 'minigame')}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-colors"
+              >
+                เล่นเลย
+              </button>
+            </div>
+          </section>
+        )}
+
+        <section
+          className={`rounded-2xl bg-white border border-indigo-200 overflow-hidden flex flex-col justify-between shadow-2xs ${
+            !settings.enableMiniGames ? 'md:col-span-2' : ''
+          }`}
+        >
+          <div className="px-4 py-2.5 bg-indigo-700 text-white flex items-center justify-between text-xs font-bold">
+            <span className="flex items-center gap-1.5">
+              <Smartphone className="w-4 h-4 text-indigo-200" />
+              <span>ใช้งานสะดวกบนมือถือ (iPhone & Android)</span>
+            </span>
+          </div>
+          <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200/80 flex items-center justify-center shrink-0">
-                <PixelCharacter character="tonkla" size={48} label="น้องต้นกล้า" />
+              <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
+                <PixelCharacter character="praewa" size={46} label="น้องแพร" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-amber-700">
-                  มินิเกมทบทวนความรู้ · ผ่านแล้ว {metrics.completedMiniGamesCount}/2
-                </div>
-                <h3 className="text-base font-semibold text-slate-900 mt-0.5">
-                  ลองเล่นเกมคัดแยกแฟ้ม & เช็กชัวร์สิทธิ สตง.
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                  เพิ่ม SAO Friends ไว้ที่หน้าจอหลัก
                 </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  เล่นสั้นๆ 2 นาที เข้าใจเอกสารและสิทธิประโยชน์แบบสนุกและได้คะแนน XP
+                <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                  ดูวิธีเพิ่มบุ๊คมาร์กทีละขั้นตอน เปิดใช้งานง่ายเหมือนแอปจริง
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => onNavigateTab('learn', 'minigame')}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors"
+              onClick={onOpenInstallGuide}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
-              <Gamepad2 className="w-4 h-4" />
-              <span>เล่นเลย</span>
+              ดูวิธีทำ
             </button>
-          </section>
-        )}
-
-        <section
-          className={`rounded-2xl bg-white border border-slate-200 p-5 flex items-center justify-between gap-4 ${
-            !settings.enableMiniGames ? 'md:col-span-2' : ''
-          }`}
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-14 h-14 rounded-2xl bg-[#eff6fc] border border-[#2878c2]/15 flex items-center justify-center shrink-0">
-              <PixelCharacter character="praewa" size={48} label="น้องแพร" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#2878c2]">
-                ใช้งานสะดวกเหมือนแอปบนมือถือ
-              </div>
-              <h3 className="text-base font-semibold text-slate-900 mt-0.5">
-                เพิ่ม SAO Friends ไว้ที่หน้าจอหลัก
-              </h3>
-              <p className="text-xs text-slate-600 mt-0.5">
-                ดูวิธีเพิ่มบุ๊คมาร์กทีละขั้นตอน ทั้ง iPhone และ Android
-              </p>
-            </div>
           </div>
-          <button
-            type="button"
-            onClick={onOpenInstallGuide}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#eff6fc] hover:bg-[#dbeafa] text-[#194f82] text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors"
-          >
-            <Smartphone className="w-4 h-4" />
-            <span>ดูวิธีทำ</span>
-          </button>
         </section>
       </div>
 
-      {/* Assigned Unit Quick Access (only if user later selected one) */}
+      {/* Assigned Unit Quick Access (only if user picked one) */}
       {assignedUnit && (
-        <section className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-[#eff6fc] text-[#2878c2] flex items-center justify-center shrink-0">
-              <Building2 className="w-5 h-5" />
-            </div>
+        <section className="rounded-2xl bg-white border border-indigo-200 overflow-hidden shadow-2xs">
+          <div className="px-5 py-2.5 bg-indigo-600 text-white text-xs font-bold flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-indigo-200" />
+            <span>สังกัด / หน่วยบรรจุที่คุณเลือกไว้</span>
+          </div>
+          <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="text-xs text-slate-500">หน่วยบรรจุที่คุณเลือกไว้</div>
-              <h3 className="text-base font-semibold text-slate-900 mt-0.5">
-                {assignedUnit.name}
-              </h3>
+              <h3 className="text-base font-bold text-slate-900">{assignedUnit.name}</h3>
               <p className="text-xs text-slate-600 mt-1">
                 ผู้ประสานงาน: {assignedUnit.coordinatorName} · โทร. {assignedUnit.coordinatorPhone}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => onOpenUnitDetail(assignedUnit)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-sm font-semibold whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <span>ดูข้อมูลที่พักและพิกัด</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenUnitDetail(assignedUnit)}
-            className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#eff6fc] hover:bg-[#dbeafa] text-[#194f82] text-sm font-medium whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <span>ดูข้อมูลที่พักและพิกัด</span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
         </section>
       )}
 
-      {/* 3-Chapter Storytelling Timeline */}
-      <section>
-        <div className="flex items-baseline justify-between mb-3">
-          <h2 className="text-lg font-semibold text-slate-900">
-            เส้นทางเรื่องราว 3 บทของชาว สตง. ใหม่
+      {/* 5. EMERALD 3-CHAPTER TIMELINE */}
+      <section className="rounded-2xl bg-white border border-emerald-200 overflow-hidden shadow-2xs">
+        <div className="px-5 py-3.5 bg-emerald-700 text-white flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-bold">
+            เส้นทางเรื่องราว 3 บทของข้าราชการบรรจุใหม่ สตง.
           </h2>
-          <span className="text-xs text-slate-500">แตะเพื่อไปยังแต่ละขั้นตอน</span>
+          <span className="text-xs text-emerald-100">แตะเพื่อไปยังแต่ละขั้นตอน</span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
           {timelinePhases.map((item) => {
             const Icon = item.icon;
             return (
               <div
                 key={item.phase}
-                className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col justify-between gap-4"
+                className={`rounded-2xl bg-white border ${item.cardBorder} p-5 flex flex-col justify-between gap-4`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                          item.completed
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-[#eff6fc] text-[#2878c2]'
-                        }`}
-                      >
-                        {item.completed ? (
-                          <CheckCircle2 className="w-5 h-5" />
-                        ) : (
-                          <Icon className="w-5 h-5" />
-                        )}
-                      </div>
-                      <span className="text-xs font-semibold text-[#2878c2]">
-                        {item.phase}
-                      </span>
+                  <div className="flex items-center gap-2.5 mb-3">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        item.completed ? 'bg-emerald-600 text-white' : item.iconBg
+                      }`}
+                    >
+                      {item.completed ? (
+                        <CheckCircle2 className="w-5 h-5" />
+                      ) : (
+                        <Icon className="w-5 h-5" />
+                      )}
                     </div>
+                    <span className={`text-xs font-bold ${item.phaseColor}`}>
+                      {item.phase}
+                    </span>
                   </div>
 
-                  <h3 className="text-base font-semibold text-slate-900 mb-1.5">
+                  <h3 className="text-base font-bold text-slate-900 mb-1.5">
                     {item.title}
                   </h3>
                   <p className="text-sm text-slate-600 leading-relaxed">
@@ -540,7 +597,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   <button
                     type="button"
                     onClick={item.onClick}
-                    className="min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-semibold text-[#2878c2] hover:bg-[#eff6fc] whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors"
+                    className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors ${item.btnStyle}`}
                   >
                     <span>{item.actionLabel}</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -552,74 +609,50 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         </div>
       </section>
 
-      {/* Tailored Personnel Benefits Strip */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6">
-        <div className="flex items-center gap-2.5 mb-3">
-          <Shield className="w-5 h-5 text-[#2878c2]" />
-          <h2 className="text-base font-semibold text-slate-900">
-            สรุปสิทธิประโยชน์สำหรับ{' '}
-            {isCivilServant ? 'ข้าราชการบรรจุใหม่ สตง.' : 'ลูกจ้างใหม่ สตง.'}
+      {/* 6. TEAL CIVIL-SERVANT BENEFITS SECTION */}
+      <section className="rounded-2xl bg-white border border-teal-200 overflow-hidden shadow-2xs">
+        <div className="px-5 py-3.5 bg-teal-700 text-white flex items-center gap-2.5">
+          <Shield className="w-5 h-5 text-teal-200 shrink-0" />
+          <h2 className="text-sm sm:text-base font-bold">
+            สรุปสิทธิประโยชน์สำหรับข้าราชการบรรจุใหม่ สตง.
           </h2>
         </div>
-        {isCivilServant ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-            <div className="p-3.5 rounded-xl bg-slate-50">
-              <div className="font-semibold text-slate-900 mb-1">ค่ารักษาพยาบาล</div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                สิทธิจ่ายตรงกรมบัญชีกลางครอบคลุมตนเอง คู่สมรส บิดามารดา และบุตร (ไม่เกิน 3 คน)
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50">
-              <div className="font-semibold text-slate-900 mb-1">การออมเพื่อเกษียณ (กบข.)</div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                เป็นสมาชิก กบข. อัตโนมัติพร้อมเงินสมทบจากรัฐ และเลือกแผนการลงทุนหรือออมเพิ่มได้
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50">
-              <div className="font-semibold text-slate-900 mb-1">ที่พัก & วันลาพักผ่อน</div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                ขอเข้าพักบ้านพักราชการในหน่วยที่มีว่าง และรับสิทธิลาพักผ่อน 10 วันเมื่อครบ 6 เดือน
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-            <div className="p-3.5 rounded-xl bg-slate-50">
-              <div className="font-semibold text-slate-900 mb-1">สิทธิประกันสังคม</div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                คุ้มครองกรณีเจ็บป่วย คลอดบุตร ทุพพลภาพ และชราภาพ เลือกสถานพยาบาลที่สะดวกได้ทันที
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50">
-              <div className="font-semibold text-slate-900 mb-1">กองทุนสำรองเลี้ยงชีพ (PVD)</div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                สมัครสมาชิกกองทุนสำรองเลี้ยงชีพลูกจ้าง สตง. พร้อมรับเงินสมทบจากสำนักงานตามเกณฑ์
-              </p>
-            </div>
-            <div className="p-3.5 rounded-xl bg-slate-50">
-              <div className="font-semibold text-slate-900 mb-1">วันลา & สวัสดิการหน่วย</div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                ได้รับสิทธิลาป่วย ลากิจ และลาพักผ่อนตามระเบียบลูกจ้าง สตง. พร้อมประสานที่พักใกล้หน่วย
-              </p>
-            </div>
-          </div>
-        )}
-      </section>
 
-      {/* Procedural Pixel Art Badges Showcase */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6">
-        <div className="flex items-baseline justify-between mb-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              เหรียญตราพิกเซลแห่งความสำเร็จ
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              สะสมแล้ว {metrics.unlockedBadgeIds.length} จาก {BADGE_DEFINITIONS.length} เหรียญ
+        <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+          <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200/70">
+            <div className="font-bold text-teal-950 mb-1">ค่ารักษาพยาบาล</div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              สิทธิจ่ายตรงกรมบัญชีกลางครอบคลุมตนเอง คู่สมรส บิดามารดา และบุตร (ไม่เกิน 3 คน)
+            </p>
+          </div>
+          <div className="p-4 rounded-xl bg-sky-50/70 border border-sky-200/70">
+            <div className="font-bold text-sky-950 mb-1">การออมเพื่อเกษียณ (กบข.)</div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              เป็นสมาชิก กบข. อัตโนมัติพร้อมเงินสมทบจากรัฐ และเลือกแผนการลงทุนหรือออมเพิ่มได้
+            </p>
+          </div>
+          <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200/70">
+            <div className="font-bold text-indigo-950 mb-1">ที่พัก & วันลาพักผ่อน</div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              ขอเข้าพักบ้านพักราชการในหน่วยที่มีว่าง และรับสิทธิลาพักผ่อน 10 วันเมื่อครบ 6 เดือน
             </p>
           </div>
         </div>
+      </section>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* 7. WARM GOLD BADGES SHOWCASE */}
+      <section className="rounded-2xl bg-white border border-amber-200 overflow-hidden shadow-2xs">
+        <div className="px-5 py-3.5 bg-amber-700 text-white flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-bold flex items-center gap-2">
+            <Award className="w-5 h-5 text-amber-200" />
+            <span>เหรียญตราพิกเซลแห่งความสำเร็จ</span>
+          </h2>
+          <span className="text-xs font-semibold text-amber-100 tabular-nums">
+            สะสมแล้ว {metrics.unlockedBadgeIds.length} / {BADGE_DEFINITIONS.length} เหรียญ
+          </span>
+        </div>
+
+        <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
           {BADGE_DEFINITIONS.map((badge) => {
             const isUnlocked = metrics.unlockedBadgeIds.includes(badge.id);
             return (
@@ -627,7 +660,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 key={badge.id}
                 className={`p-3.5 rounded-xl border transition-colors ${
                   isUnlocked
-                    ? 'bg-amber-50/75 border-amber-200'
+                    ? 'bg-amber-50/80 border-amber-300'
                     : 'bg-slate-50/70 border-slate-200/70 opacity-75'
                 }`}
               >
@@ -638,7 +671,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                     size={42}
                   />
                   <span
-                    className={`text-xs font-semibold tabular-nums ${
+                    className={`text-xs font-bold tabular-nums ${
                       isUnlocked ? 'text-amber-700' : 'text-slate-400'
                     }`}
                   >
@@ -646,7 +679,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   </span>
                 </div>
                 <div
-                  className={`text-xs font-semibold leading-snug ${
+                  className={`text-xs font-bold leading-snug ${
                     isUnlocked ? 'text-slate-900' : 'text-slate-600'
                   }`}
                 >
@@ -673,15 +706,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             className="w-full max-w-3xl max-h-[92vh] bg-white rounded-2xl overflow-hidden flex flex-col shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
-              <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+            <div className="px-5 py-3.5 bg-rose-700 text-white flex items-center justify-between gap-3">
+              <h3 className="text-sm sm:text-base font-bold truncate">
                 {zoomedPoster.title}
               </h3>
               <button
                 type="button"
                 onClick={() => setZoomedPoster(null)}
                 aria-label="ปิดภาพขยาย"
-                className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"
+                className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-white/85 hover:bg-white/10"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -690,6 +723,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               <img
                 src={zoomedPoster.imageDataUrl}
                 alt={zoomedPoster.title}
+                referrerPolicy="no-referrer"
                 className="max-w-full max-h-[72vh] object-contain rounded-lg"
               />
             </div>

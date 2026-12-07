@@ -332,9 +332,29 @@ export function saveUserProfile(
       `SAO-${new Date().getFullYear() + 543}-${Math.floor(1000 + Math.random() * 9000)}`,
     createdAt: existing?.createdAt || new Date().toISOString(),
     ...profile,
+    personnelType: 'civil_servant',
+    batchCode: '',
   };
   localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(nextProfile));
   void syncCurrentUserToAnalytics(nextProfile, getLearningState(), documents, videos);
+  return nextProfile;
+}
+
+export function ensureCivilServantProfile(): UserProfile {
+  const existing = getUserProfile();
+  if (existing && existing.personnelType === 'civil_servant') {
+    return existing;
+  }
+  const nextProfile: UserProfile = {
+    anonymousId:
+      existing?.anonymousId ||
+      `SAO-${new Date().getFullYear() + 543}-${Math.floor(1000 + Math.random() * 9000)}`,
+    personnelType: 'civil_servant',
+    batchCode: '',
+    unitId: existing?.unitId || '',
+    createdAt: existing?.createdAt || new Date().toISOString(),
+  };
+  localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(nextProfile));
   return nextProfile;
 }
 
@@ -780,17 +800,20 @@ export function subscribeAnalytics(onData: (records: AnalyticsRecord[]) => void)
 export async function saveAppSettings(settings: AppSettings): Promise<void> {
   const path = 'settings/app';
   try {
+    const cleanedPin = /^\d{4}$/.test(settings.adminPin || '') ? settings.adminPin : '5555';
     await setDoc(doc(db, 'settings', 'app'), {
       appName: trimMax(settings.appName, 100) || 'SAO Friends',
-      welcomeHeadline: trimMax(settings.welcomeHeadline, 200) || 'ยินดีต้อนรับสู่ครอบครัว สตง.',
+      welcomeHeadline: trimMax(settings.welcomeHeadline, 200) || 'ยินดีต้อนรับข้าราชการบรรจุใหม่ สตง.',
       welcomeSubtitle: trimMax(settings.welcomeSubtitle, 500),
       organizationCredit:
         trimMax(settings.organizationCredit, 250) ||
         'จัดทำโดย สำนักบริหารทรัพยากรบุคคล สำนักงานการตรวจเงินแผ่นดิน',
       defaultBatchCode: trimMax(settings.defaultBatchCode, 100),
+      adminPin: cleanedPin,
       enableMiniGames: Boolean(settings.enableMiniGames),
       enableMobileNotifications: Boolean(settings.enableMobileNotifications),
       enableTvSoundByDefault: Boolean(settings.enableTvSoundByDefault),
+      tvDisplayMode: settings.tvDisplayMode === 'loop' ? 'loop' : 'live',
       tvFooterNotice: trimMax(settings.tvFooterNotice, 400),
       updatedAt: serverTimestamp(),
     });
