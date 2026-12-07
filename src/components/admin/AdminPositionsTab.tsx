@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { PositionItem, QueueEntry } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminPositionsTabProps {
   positions: PositionItem[];
@@ -18,6 +19,8 @@ interface AdminPositionsTabProps {
   onBulkAddPositions: (rows: { title: string; level?: string }[]) => Promise<void> | void;
   onReorderPositions: (ordered: PositionItem[]) => Promise<void> | void;
   onDeletePosition: (positionId: string) => Promise<void> | void;
+  onBulkDeletePositions: (ids: string[]) => Promise<void> | void;
+  onClearAllPositions: () => Promise<void> | void;
 }
 
 interface InlinePositionRowProps {
@@ -25,8 +28,10 @@ interface InlinePositionRowProps {
   index: number;
   total: number;
   usageCount: number;
+  selected: boolean;
   busy: boolean;
   canReorder: boolean;
+  onToggleSelect: (id: string) => void;
   onCommit: (next: PositionItem) => Promise<void>;
   onMove: (index: number, delta: -1 | 1) => Promise<void>;
   onRequestDelete: (item: PositionItem) => void;
@@ -37,8 +42,10 @@ const InlinePositionRow: React.FC<InlinePositionRowProps> = ({
   index,
   total,
   usageCount,
+  selected,
   busy,
   canReorder,
+  onToggleSelect,
   onCommit,
   onMove,
   onRequestDelete,
@@ -67,7 +74,16 @@ const InlinePositionRow: React.FC<InlinePositionRowProps> = ({
   };
 
   return (
-    <tr className="hover:bg-violet-50/35 transition-colors">
+    <tr className={`transition-colors ${selected ? 'bg-violet-50/70' : 'hover:bg-violet-50/35'}`}>
+      <td className="py-2.5 pl-4 pr-1 w-10">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect(item.id)}
+          aria-label={`เลือกตำแหน่ง ${item.title}`}
+          className="w-4 h-4 rounded accent-violet-700 cursor-pointer"
+        />
+      </td>
       <td className="py-2.5 px-3 w-28">
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums w-6 text-right">
@@ -180,6 +196,8 @@ export const AdminPositionsTab: React.FC<AdminPositionsTabProps> = ({
   onBulkAddPositions,
   onReorderPositions,
   onDeletePosition,
+  onBulkDeletePositions,
+  onClearAllPositions,
 }) => {
   const [search, setSearch] = useState('');
   const [newTitle, setNewTitle] = useState('');
@@ -188,6 +206,12 @@ export const AdminPositionsTab: React.FC<AdminPositionsTabProps> = ({
   const [bulkText, setBulkText] = useState('');
   const [busy, setBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PositionItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const valid = new Set(positions.map((p) => p.id));
+    setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [positions]);
 
   const usageByPositionId = useMemo(() => {
     const counts = new Map<string, number>();
@@ -406,6 +430,30 @@ export const AdminPositionsTab: React.FC<AdminPositionsTabProps> = ({
           </span>
         </div>
 
+        <BulkActionBar
+          entityLabel="ตำแหน่ง"
+          totalCount={positions.length}
+          selectedCount={selectedIds.length}
+          allSelected={
+            filteredPositions.length > 0 &&
+            filteredPositions.every((p) => selectedIds.includes(p.id))
+          }
+          busy={busy}
+          onToggleSelectAll={() => {
+            const visibleIds = filteredPositions.map((p) => p.id);
+            const allVisibleSelected =
+              visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+            if (allVisibleSelected) {
+              setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+            } else {
+              setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+            }
+          }}
+          onClearSelection={() => setSelectedIds([])}
+          onConfirmDeleteSelected={() => runBusy(() => onBulkDeletePositions(selectedIds))}
+          onConfirmClearAll={() => runBusy(() => onClearAllPositions())}
+        />
+
         {filteredPositions.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <Briefcase className="w-8 h-8 text-slate-300 mx-auto" />
@@ -420,9 +468,12 @@ export const AdminPositionsTab: React.FC<AdminPositionsTabProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[680px]">
+            <table className="w-full text-left border-collapse min-w-[700px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                  <th className="py-3 pl-4 pr-1 w-10">
+                    <span className="sr-only">เลือก</span>
+                  </th>
                   <th className="py-3 px-3 w-28">ลำดับ</th>
                   <th className="py-3 px-3">ชื่อตำแหน่ง</th>
                   <th className="py-3 px-3 w-52">ระดับ / สายงาน</th>
@@ -438,8 +489,14 @@ export const AdminPositionsTab: React.FC<AdminPositionsTabProps> = ({
                     index={idx}
                     total={filteredPositions.length}
                     usageCount={usageByPositionId.get(item.id) || 0}
+                    selected={selectedIds.includes(item.id)}
                     busy={busy}
                     canReorder={!isSearching}
+                    onToggleSelect={(id) =>
+                      setSelectedIds((prev) =>
+                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                      )
+                    }
                     onCommit={async (next) => {
                       await runBusy(() => onSavePosition(next));
                     }}

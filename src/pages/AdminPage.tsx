@@ -30,8 +30,11 @@ import {
   bulkAddPositions,
   bulkAddQueueEntries,
   bulkAddUnits,
+  bulkDeleteCollectionDocs,
   callNextQueue,
   callSpecificQueue,
+  clearCollectionDocs,
+  DeletableCmsCollection,
   deleteAnnouncement,
   deleteDocument,
   deleteFaq,
@@ -229,6 +232,32 @@ export const AdminPage: React.FC = () => {
       );
     }
   };
+
+  const handleBulkDelete = (
+    collectionName: DeletableCmsCollection,
+    ids: string[],
+    entityLabel: string
+  ) =>
+    runMutation(async () => {
+      const removed = await bulkDeleteCollectionDocs(collectionName, ids);
+      if (removed > 0) {
+        showToast('ok', `ลบ${entityLabel}ที่เลือกจำนวน ${removed} รายการเรียบร้อยแล้ว`);
+      }
+    });
+
+  const handleClearCollection = (
+    collectionName: DeletableCmsCollection,
+    entityLabel: string
+  ) =>
+    runMutation(async () => {
+      const removed = await clearCollectionDocs(collectionName);
+      showToast(
+        'ok',
+        removed > 0
+          ? `ล้าง${entityLabel}ทั้งหมดจำนวน ${removed} รายการเรียบร้อยแล้ว`
+          : `ไม่มี${entityLabel}ค้างอยู่ในตารางแล้ว`
+      );
+    });
 
   // --- 4-DIGIT PIN LOGIN SCREEN ---
   if (!isUnlocked) {
@@ -591,6 +620,8 @@ export const AdminPage: React.FC = () => {
               onDeleteQueue={(id: string) =>
                 runMutation(() => deleteQueueEntry(id), 'ลบคิวรายงานตัวเรียบร้อยแล้ว')
               }
+              onBulkDeleteQueue={(ids) => handleBulkDelete('queue', ids, 'คิวรายงานตัว')}
+              onClearAllQueue={() => handleClearCollection('queue', 'คิวรายงานตัว')}
               onAddQueue={(entry: {
                 fullName: string;
                 positionId?: string;
@@ -636,6 +667,8 @@ export const AdminPage: React.FC = () => {
               onDeletePosition={(id) =>
                 runMutation(() => deletePosition(id), 'ลบตำแหน่งเรียบร้อยแล้ว')
               }
+              onBulkDeletePositions={(ids) => handleBulkDelete('positions', ids, 'ตำแหน่ง')}
+              onClearAllPositions={() => handleClearCollection('positions', 'ตำแหน่ง')}
             />
           )}
 
@@ -660,6 +693,8 @@ export const AdminPage: React.FC = () => {
               onDeleteUnit={(id) =>
                 runMutation(() => deleteUnit(id), 'ลบข้อมูลสังกัดเรียบร้อยแล้ว')
               }
+              onBulkDeleteUnits={(ids) => handleBulkDelete('units', ids, 'สังกัด')}
+              onClearAllUnits={() => handleClearCollection('units', 'สังกัด')}
             />
           )}
 
@@ -673,6 +708,12 @@ export const AdminPage: React.FC = () => {
               onDeleteAnnouncement={(id) =>
                 runMutation(() => deleteAnnouncement(id), 'ลบข่าวประกาศเรียบร้อยแล้ว')
               }
+              onBulkDeleteAnnouncements={(ids) =>
+                handleBulkDelete('announcements', ids, 'ข่าวประกาศ')
+              }
+              onClearAllAnnouncements={() =>
+                handleClearCollection('announcements', 'ข่าวประกาศ')
+              }
             />
           )}
 
@@ -685,6 +726,10 @@ export const AdminPage: React.FC = () => {
               onDeleteDocument={(id) =>
                 runMutation(() => deleteDocument(id), 'ลบรายการเอกสารเรียบร้อยแล้ว')
               }
+              onBulkDeleteDocuments={(ids) =>
+                handleBulkDelete('documents', ids, 'เอกสาร')
+              }
+              onClearAllDocuments={() => handleClearCollection('documents', 'เอกสาร')}
             />
           )}
 
@@ -699,22 +744,36 @@ export const AdminPage: React.FC = () => {
               onDeleteVideo={(id) =>
                 runMutation(() => deleteVideo(id), 'ลบวิดีโอเรียบร้อยแล้ว')
               }
+              onBulkDeleteVideos={(ids) => handleBulkDelete('videos', ids, 'คลิปวิดีโอ')}
+              onClearAllVideos={() => handleClearCollection('videos', 'คลิปวิดีโอ')}
               onSaveGuide={(g) =>
                 runMutation(() => upsertSystemGuide(g), 'บันทึกคู่มือระบบเรียบร้อยแล้ว')
               }
               onDeleteGuide={(id) =>
                 runMutation(() => deleteSystemGuide(id), 'ลบคู่มือระบบเรียบร้อยแล้ว')
               }
+              onBulkDeleteGuides={(ids) => handleBulkDelete('guides', ids, 'คู่มือระบบ')}
+              onClearAllGuides={() => handleClearCollection('guides', 'คู่มือระบบ')}
               onSaveFaq={(f) =>
                 runMutation(() => upsertFaq(f), 'บันทึกคำถามที่พบบ่อยเรียบร้อยแล้ว')
               }
               onDeleteFaq={(id) =>
                 runMutation(() => deleteFaq(id), 'ลบคำถามเรียบร้อยแล้ว')
               }
+              onBulkDeleteFaqs={(ids) => handleBulkDelete('faqs', ids, 'คำถาม FAQ')}
+              onClearAllFaqs={() => handleClearCollection('faqs', 'คำถาม FAQ')}
             />
           )}
 
-          {activeTab === 'analytics' && <AdminAnalyticsTab records={analytics} />}
+          {activeTab === 'analytics' && (
+            <AdminAnalyticsTab
+              records={analytics}
+              onBulkDeleteAnalytics={(ids) =>
+                handleBulkDelete('analytics', ids, 'ข้อมูลสถิติ')
+              }
+              onClearAllAnalytics={() => handleClearCollection('analytics', 'ข้อมูลสถิติ')}
+            />
+          )}
 
           {activeTab === 'settings' && (
             <AdminSettingsTab

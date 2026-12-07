@@ -1746,8 +1746,67 @@ export async function importFullCmsBackupJson(
   }
 }
 
+export type DeletableCmsCollection =
+  | 'positions'
+  | 'units'
+  | 'queue'
+  | 'documents'
+  | 'videos'
+  | 'guides'
+  | 'faqs'
+  | 'announcements'
+  | 'analytics';
+
+export async function bulkDeleteCollectionDocs(
+  collectionName: DeletableCmsCollection,
+  ids: string[]
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+
+  const path = `${collectionName}/batch-delete`;
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const slice = uniqueIds.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      slice.forEach((id) => {
+        batch.delete(doc(db, collectionName, id));
+      });
+      await batch.commit();
+    }
+    return uniqueIds.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return 0;
+  }
+}
+
+export async function clearCollectionDocs(
+  collectionName: DeletableCmsCollection
+): Promise<number> {
+  const path = `${collectionName}/clear-all`;
+  try {
+    let totalDeleted = 0;
+    // Loop in batches of 400 in case a collection has > 400 docs
+    while (true) {
+      const snap = await getDocs(query(collection(db, collectionName), limit(400)));
+      if (snap.empty) break;
+      const batch = writeBatch(db);
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      totalDeleted += snap.size;
+      if (snap.size < 400) break;
+    }
+    return totalDeleted;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    return 0;
+  }
+}
+
 export async function clearAllCmsData(): Promise<void> {
-  const collectionNames = [
+  const collectionNames: DeletableCmsCollection[] = [
     'positions',
     'units',
     'queue',
@@ -1757,14 +1816,10 @@ export async function clearAllCmsData(): Promise<void> {
     'faqs',
     'announcements',
     'analytics',
-  ] as const;
+  ];
 
   for (const colName of collectionNames) {
-    const snap = await getDocs(query(collection(db, colName), limit(500)));
-    if (snap.empty) continue;
-    const batch = writeBatch(db);
-    snap.docs.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+    await clearCollectionDocs(colName);
   }
   await saveAppSettings(DEFAULT_APP_SETTINGS);
 }

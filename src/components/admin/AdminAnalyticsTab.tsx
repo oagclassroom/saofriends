@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -10,12 +10,37 @@ import {
 import { PRE_POST_TEST_QUESTIONS, QUEST_STAGES } from '../../data/mockData';
 import { computeMeanAndSd, exportAnalyticsToCsv } from '../../services/dataService';
 import { AnalyticsRecord } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminAnalyticsTabProps {
   records: AnalyticsRecord[];
+  onBulkDeleteAnalytics: (ids: string[]) => Promise<void> | void;
+  onClearAllAnalytics: () => Promise<void> | void;
 }
 
-export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records }) => {
+export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({
+  records,
+  onBulkDeleteAnalytics,
+  onClearAllAnalytics,
+}) => {
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const valid = new Set(records.map((r) => r.id));
+    setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [records]);
+
+  const allSelected = records.length > 0 && selectedIds.length === records.length;
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? [] : records.map((r) => r.id));
+  };
   const stats = useMemo(() => {
     const totalLearners = records.length;
 
@@ -329,14 +354,36 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records })
       <section className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">
-            ตัวอย่างข้อมูลสถิติรายบุคคล (ไม่ระบุตัวตน · {records.length} รายการ)
+            ข้อมูลสถิติรายบุคคล (ไม่ระบุตัวตน · {records.length} รายการ)
           </h3>
           <span className="text-xs text-slate-500">พร้อมส่งออกไฟล์ CSV</span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[700px]">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
+
+        <BulkActionBar
+          entityLabel="ข้อมูลสถิติ"
+          totalCount={records.length}
+          selectedCount={selectedIds.length}
+          allSelected={allSelected}
+          onToggleSelectAll={toggleSelectAll}
+          onClearSelection={() => setSelectedIds([])}
+          onConfirmDeleteSelected={() => onBulkDeleteAnalytics(selectedIds)}
+          onConfirmClearAll={onClearAllAnalytics}
+        />
+
+        <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+          <table className="w-full text-left border-collapse min-w-[740px]">
+            <thead className="sticky top-0 z-10">
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                <th className="py-3 pl-4 pr-2 w-10">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleSelectAll}
+                    disabled={records.length === 0}
+                    aria-label="เลือกข้อมูลสถิติทั้งหมด"
+                    className="w-4 h-4 rounded accent-[#2878c2] cursor-pointer"
+                  />
+                </th>
                 <th className="py-3 px-4">รหัสอ้างอิง (Anonymous)</th>
                 <th className="py-3 px-4">ประเภทบุคลากร</th>
                 <th className="py-3 px-4 text-right">Pre-test</th>
@@ -349,38 +396,53 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records })
             <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
               {records.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 px-4 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="py-10 px-4 text-center text-sm text-slate-500">
                     ยังไม่มีข้อมูลสถิติการเรียนรู้ เมื่อผู้บรรจุใหม่เริ่มทำแบบทดสอบหรือภารกิจ ข้อมูลแบบไม่ระบุตัวตนจะบันทึกที่นี่อัตโนมัติ
                   </td>
                 </tr>
               ) : (
-                records.slice(0, 20).map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50/60">
-                    <td className="py-3 px-4 font-mono font-medium text-slate-800">
-                      {r.anonymousId}
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">
-                      {r.personnelType === 'civil_servant'
-                        ? 'ข้าราชการบรรจุใหม่'
-                        : 'ลูกจ้างใหม่'}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
-                      {r.preTestScore !== null ? `${r.preTestScore}/${r.totalQuestions}` : '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#194f82]">
-                      {r.postTestScore !== null ? `${r.postTestScore}/${r.totalQuestions}` : '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                      {r.completedStageIds.length}/{QUEST_STAGES.length}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                      {r.docsCompletionPct}%
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700 font-semibold">
-                      {r.satisfactionRating !== null ? `${r.satisfactionRating} ★` : '—'}
-                    </td>
-                  </tr>
-                ))
+                records.map((r) => {
+                  const checked = selectedIds.includes(r.id);
+                  return (
+                    <tr
+                      key={r.id}
+                      className={checked ? 'bg-[#eff6fc]/45' : 'hover:bg-slate-50/60'}
+                    >
+                      <td className="py-3 pl-4 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSelect(r.id)}
+                          aria-label={`เลือกสถิติ ${r.anonymousId}`}
+                          className="w-4 h-4 rounded accent-[#2878c2] cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3 px-4 font-mono font-medium text-slate-800">
+                        {r.anonymousId}
+                      </td>
+                      <td className="py-3 px-4 text-slate-700">
+                        {r.personnelType === 'civil_servant'
+                          ? 'ข้าราชการบรรจุใหม่'
+                          : 'ลูกจ้างใหม่'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
+                        {r.preTestScore !== null ? `${r.preTestScore}/${r.totalQuestions}` : '—'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#194f82]">
+                        {r.postTestScore !== null ? `${r.postTestScore}/${r.totalQuestions}` : '—'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                        {r.completedStageIds.length}/{QUEST_STAGES.length}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                        {r.docsCompletionPct}%
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700 font-semibold">
+                        {r.satisfactionRating !== null ? `${r.satisfactionRating} ★` : '—'}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

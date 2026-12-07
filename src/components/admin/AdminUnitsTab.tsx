@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { HousingStatus, QueueEntry, UnitInfo } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminUnitsTabProps {
   units: UnitInfo[];
@@ -22,6 +23,8 @@ interface AdminUnitsTabProps {
   ) => Promise<void> | void;
   onReorderUnits: (ordered: UnitInfo[]) => Promise<void> | void;
   onDeleteUnit: (unitId: string) => Promise<void> | void;
+  onBulkDeleteUnits: (ids: string[]) => Promise<void> | void;
+  onClearAllUnits: () => Promise<void> | void;
 }
 
 const EMPTY_UNIT: Omit<UnitInfo, 'id'> = {
@@ -47,8 +50,10 @@ interface InlineUnitRowProps {
   index: number;
   total: number;
   assignedCount: number;
+  selected: boolean;
   busy: boolean;
   canReorder: boolean;
+  onToggleSelect: (id: string) => void;
   onCommitUnit: (next: UnitInfo) => Promise<void>;
   onMove: (index: number, delta: -1 | 1) => Promise<void>;
   onEditDetails: (unit: UnitInfo) => void;
@@ -60,8 +65,10 @@ const InlineUnitRow: React.FC<InlineUnitRowProps> = ({
   index,
   total,
   assignedCount,
+  selected,
   busy,
   canReorder,
+  onToggleSelect,
   onCommitUnit,
   onMove,
   onEditDetails,
@@ -108,7 +115,16 @@ const InlineUnitRow: React.FC<InlineUnitRowProps> = ({
   };
 
   return (
-    <tr className="hover:bg-indigo-50/35 transition-colors">
+    <tr className={`transition-colors ${selected ? 'bg-indigo-50/70' : 'hover:bg-indigo-50/35'}`}>
+      <td className="py-2.5 pl-4 pr-1 w-10">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect(unit.id)}
+          aria-label={`เลือกสังกัด ${unit.name}`}
+          className="w-4 h-4 rounded accent-indigo-700 cursor-pointer"
+        />
+      </td>
       <td className="py-2.5 px-3 w-28">
         <div className="flex items-center gap-1.5">
           <span className="font-mono text-xs font-semibold text-slate-500 tabular-nums w-6 text-right">
@@ -293,6 +309,8 @@ export const AdminUnitsTab: React.FC<AdminUnitsTabProps> = ({
   onBulkAddUnits,
   onReorderUnits,
   onDeleteUnit,
+  onBulkDeleteUnits,
+  onClearAllUnits,
 }) => {
   const [search, setSearch] = useState('');
   const [newName, setNewName] = useState('');
@@ -301,10 +319,16 @@ export const AdminUnitsTab: React.FC<AdminUnitsTabProps> = ({
   const [showBulkPaste, setShowBulkPaste] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [editingUnit, setEditingUnit] = useState<UnitInfo | null>(null);
   const [pendingDeleteUnit, setPendingDeleteUnit] = useState<UnitInfo | null>(null);
   const [formState, setFormState] = useState<Omit<UnitInfo, 'id'>>(EMPTY_UNIT);
+
+  useEffect(() => {
+    const valid = new Set(units.map((u) => u.id));
+    setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [units]);
 
   const assignedCountMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -638,6 +662,29 @@ export const AdminUnitsTab: React.FC<AdminUnitsTabProps> = ({
           </span>
         </div>
 
+        <BulkActionBar
+          entityLabel="สังกัด"
+          totalCount={units.length}
+          selectedCount={selectedIds.length}
+          allSelected={
+            filteredUnits.length > 0 && filteredUnits.every((u) => selectedIds.includes(u.id))
+          }
+          busy={busy}
+          onToggleSelectAll={() => {
+            const visibleIds = filteredUnits.map((u) => u.id);
+            const allVisibleSelected =
+              visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+            if (allVisibleSelected) {
+              setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+            } else {
+              setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+            }
+          }}
+          onClearSelection={() => setSelectedIds([])}
+          onConfirmDeleteSelected={() => runBusy(() => onBulkDeleteUnits(selectedIds))}
+          onConfirmClearAll={() => runBusy(() => onClearAllUnits())}
+        />
+
         {filteredUnits.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <Building2 className="w-8 h-8 text-slate-300 mx-auto" />
@@ -652,9 +699,12 @@ export const AdminUnitsTab: React.FC<AdminUnitsTabProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[820px]">
+            <table className="w-full text-left border-collapse min-w-[860px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold text-slate-600">
+                  <th className="py-3 pl-4 pr-1 w-10">
+                    <span className="sr-only">เลือก</span>
+                  </th>
                   <th className="py-3 px-3 w-28">ลำดับ</th>
                   <th className="py-3 px-3">ชื่อสังกัด / หน่วยงาน</th>
                   <th className="py-3 px-3 w-40">จังหวัด</th>
@@ -671,8 +721,14 @@ export const AdminUnitsTab: React.FC<AdminUnitsTabProps> = ({
                     index={idx}
                     total={filteredUnits.length}
                     assignedCount={assignedCountMap.get(unit.id) || 0}
+                    selected={selectedIds.includes(unit.id)}
                     busy={busy}
                     canReorder={!isSearching}
+                    onToggleSelect={(id) =>
+                      setSelectedIds((prev) =>
+                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                      )
+                    }
                     onCommitUnit={async (next) => {
                       await runBusy(() => onSaveUnit(next));
                     }}

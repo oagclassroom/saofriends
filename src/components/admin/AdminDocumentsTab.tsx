@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Download,
   Edit3,
@@ -11,22 +11,33 @@ import {
 } from 'lucide-react';
 import { parseGoogleDriveLink } from '../../services/dataService';
 import { DocumentItem, PersonnelType } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminDocumentsTabProps {
   documents: DocumentItem[];
   onSaveDocument: (doc: DocumentItem) => void;
   onDeleteDocument: (docId: string) => void;
+  onBulkDeleteDocuments: (ids: string[]) => Promise<void> | void;
+  onClearAllDocuments: () => Promise<void> | void;
 }
 
 export const AdminDocumentsTab: React.FC<AdminDocumentsTabProps> = ({
   documents,
   onSaveDocument,
   onDeleteDocument,
+  onBulkDeleteDocuments,
+  onClearAllDocuments,
 }) => {
   const [editing, setEditing] = useState<DocumentItem | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<DocumentItem | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DocumentItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const valid = new Set(documents.map((d) => d.id));
+    setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [documents]);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DocumentItem['category']>('รายงานตัว');
@@ -133,10 +144,28 @@ export const AdminDocumentsTab: React.FC<AdminDocumentsTabProps> = ({
           </h3>
         </div>
 
+        <BulkActionBar
+          entityLabel="เอกสาร"
+          totalCount={documents.length}
+          selectedCount={selectedIds.length}
+          allSelected={documents.length > 0 && selectedIds.length === documents.length}
+          onToggleSelectAll={() =>
+            setSelectedIds((prev) =>
+              prev.length === documents.length ? [] : documents.map((d) => d.id)
+            )
+          }
+          onClearSelection={() => setSelectedIds([])}
+          onConfirmDeleteSelected={() => onBulkDeleteDocuments(selectedIds)}
+          onConfirmClearAll={() => onClearAllDocuments()}
+        />
+
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[760px]">
+          <table className="w-full text-left border-collapse min-w-[800px]">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
+                <th className="py-3 pl-4 pr-1 w-10">
+                  <span className="sr-only">เลือก</span>
+                </th>
                 <th className="py-3 px-4">ชื่อรายการเอกสาร</th>
                 <th className="py-3 px-4 w-32">หมวดหมู่</th>
                 <th className="py-3 px-4 w-56">ไฟล์แนบ Google Drive</th>
@@ -144,21 +173,47 @@ export const AdminDocumentsTab: React.FC<AdminDocumentsTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {documents.map((doc) => {
-                const drive = parseGoogleDriveLink(doc.driveUrl);
-                return (
-                  <tr key={doc.id} className="hover:bg-slate-50/60">
-                    <td className="py-3.5 px-4">
-                      <div className="font-medium text-slate-900">{doc.title}</div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {doc.copiesRequired} ·{' '}
-                        {doc.applicableTo === 'all'
-                          ? 'ทุกประเภทบุคลากร'
-                          : doc.applicableTo === 'civil_servant'
-                            ? 'เฉพาะข้าราชการ'
-                            : 'เฉพาะลูกจ้าง'}
-                      </div>
-                    </td>
+              {documents.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 px-4 text-center text-sm text-slate-500">
+                    ยังไม่มีรายการเอกสารในระบบ กดปุ่ม “เพิ่มรายการเอกสาร” ด้านบนเพื่อเริ่มต้น
+                  </td>
+                </tr>
+              ) : (
+                documents.map((doc) => {
+                  const drive = parseGoogleDriveLink(doc.driveUrl);
+                  const isSelected = selectedIds.includes(doc.id);
+                  return (
+                    <tr
+                      key={doc.id}
+                      className={isSelected ? 'bg-emerald-50/60' : 'hover:bg-slate-50/60'}
+                    >
+                      <td className="py-3.5 pl-4 pr-1 w-10">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() =>
+                            setSelectedIds((prev) =>
+                              prev.includes(doc.id)
+                                ? prev.filter((id) => id !== doc.id)
+                                : [...prev, doc.id]
+                            )
+                          }
+                          aria-label={`เลือกเอกสาร ${doc.title}`}
+                          className="w-4 h-4 rounded accent-emerald-700 cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-medium text-slate-900">{doc.title}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {doc.copiesRequired} ·{' '}
+                          {doc.applicableTo === 'all'
+                            ? 'ทุกประเภทบุคลากร'
+                            : doc.applicableTo === 'civil_servant'
+                              ? 'เฉพาะข้าราชการ'
+                              : 'เฉพาะลูกจ้าง'}
+                        </div>
+                      </td>
 
                     <td className="py-3.5 px-4 text-xs font-medium text-[#194f82]">
                       {doc.category}
@@ -211,9 +266,10 @@ export const AdminDocumentsTab: React.FC<AdminDocumentsTabProps> = ({
                         </button>
                       </div>
                     </td>
-                  </tr>
-                );
-              })}
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

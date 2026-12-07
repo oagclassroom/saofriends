@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Edit3,
@@ -15,6 +15,7 @@ import {
   PersonnelType,
   SystemGuide,
 } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminContentTabProps {
   videos: MicroLearningVideo[];
@@ -22,10 +23,16 @@ interface AdminContentTabProps {
   faqs: FaqItem[];
   onSaveVideo: (v: MicroLearningVideo) => void;
   onDeleteVideo: (id: string) => void;
+  onBulkDeleteVideos: (ids: string[]) => Promise<void> | void;
+  onClearAllVideos: () => Promise<void> | void;
   onSaveGuide: (g: SystemGuide) => void;
   onDeleteGuide: (id: string) => void;
+  onBulkDeleteGuides: (ids: string[]) => Promise<void> | void;
+  onClearAllGuides: () => Promise<void> | void;
   onSaveFaq: (f: FaqItem) => void;
   onDeleteFaq: (id: string) => void;
+  onBulkDeleteFaqs: (ids: string[]) => Promise<void> | void;
+  onClearAllFaqs: () => Promise<void> | void;
 }
 
 type ContentSubTab = 'videos' | 'guides' | 'faqs';
@@ -36,12 +43,47 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
   faqs,
   onSaveVideo,
   onDeleteVideo,
+  onBulkDeleteVideos,
+  onClearAllVideos,
   onSaveGuide,
   onDeleteGuide,
+  onBulkDeleteGuides,
+  onClearAllGuides,
   onSaveFaq,
   onDeleteFaq,
+  onBulkDeleteFaqs,
+  onClearAllFaqs,
 }) => {
   const [subTab, setSubTab] = useState<ContentSubTab>('videos');
+
+  // Multi-select state for each sub-table
+  const [selectedVideoIds, setSelectedVideoIds] = useState<string[]>([]);
+  const [selectedGuideIds, setSelectedGuideIds] = useState<string[]>([]);
+  const [selectedFaqIds, setSelectedFaqIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const valid = new Set(videos.map((v) => v.id));
+    setSelectedVideoIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [videos]);
+
+  useEffect(() => {
+    const valid = new Set(guides.map((g) => g.id));
+    setSelectedGuideIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [guides]);
+
+  useEffect(() => {
+    const valid = new Set(faqs.map((f) => f.id));
+    setSelectedFaqIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [faqs]);
+
+  const toggleId = (
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    id: string
+  ) => {
+    setter((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   // Video Modal State
   const [editingVideo, setEditingVideo] = useState<MicroLearningVideo | null>(null);
@@ -251,50 +293,91 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {videos.map((v) => (
-              <div
-                key={v.id}
-                className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-semibold text-[#2878c2]">{v.category}</span>
-                    <span className="font-mono tabular-nums">
-                      {v.duration} · +{v.xpReward} XP
-                    </span>
-                  </div>
-                  <h3 className="text-base font-semibold text-slate-900 leading-snug">
-                    {v.title}
-                  </h3>
-                  <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
-                    {v.summary}
-                  </p>
-                  <div className="text-[11px] font-mono text-slate-400 truncate pt-1">
-                    {v.videoUrl || `https://youtu.be/${v.youtubeId}`}
-                  </div>
-                </div>
+          <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+            <BulkActionBar
+              entityLabel="คลิปวิดีโอ"
+              totalCount={videos.length}
+              selectedCount={selectedVideoIds.length}
+              allSelected={videos.length > 0 && selectedVideoIds.length === videos.length}
+              onToggleSelectAll={() =>
+                setSelectedVideoIds(
+                  selectedVideoIds.length === videos.length
+                    ? []
+                    : videos.map((v) => v.id)
+                )
+              }
+              onClearSelection={() => setSelectedVideoIds([])}
+              onConfirmDeleteSelected={() => onBulkDeleteVideos(selectedVideoIds)}
+              onConfirmClearAll={onClearAllVideos}
+            />
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => openEditVideo(v)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>แก้ไข</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteVideo(v.id)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>ลบ</span>
-                  </button>
-                </div>
+            {videos.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                ยังไม่มีคลิปวิดีโอในระบบ กดปุ่ม “เพิ่มคลิปวิดีโอใหม่” เพื่อเพิ่มสื่อการเรียนรู้
               </div>
-            ))}
+            ) : (
+              <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                {videos.map((v) => {
+                  const checked = selectedVideoIds.includes(v.id);
+                  return (
+                    <div
+                      key={v.id}
+                      className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                        checked
+                          ? 'bg-[#eff6fc]/45 border-[#2878c2]/45'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                          <label className="inline-flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleId(setSelectedVideoIds, v.id)}
+                              aria-label={`เลือกวิดีโอ ${v.title}`}
+                              className="w-4 h-4 rounded accent-[#2878c2] cursor-pointer"
+                            />
+                            <span className="font-semibold text-[#2878c2]">{v.category}</span>
+                          </label>
+                          <span className="font-mono tabular-nums">
+                            {v.duration} · +{v.xpReward} XP
+                          </span>
+                        </div>
+                        <h3 className="text-base font-semibold text-slate-900 leading-snug">
+                          {v.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 leading-relaxed line-clamp-2">
+                          {v.summary}
+                        </p>
+                        <div className="text-[11px] font-mono text-slate-400 truncate pt-1">
+                          {v.videoUrl || `https://youtu.be/${v.youtubeId}`}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => openEditVideo(v)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>แก้ไข</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteVideo(v.id)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>ลบ</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -321,38 +404,77 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             </button>
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
-            {guides.map((g) => (
-              <div
-                key={g.id}
-                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[#2878c2]">{g.shortTag}</div>
-                  <div className="text-sm sm:text-base font-semibold text-slate-900">
-                    {g.systemName}
-                  </div>
-                  <p className="text-xs text-slate-600 line-clamp-2">{g.overview}</p>
+          <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+            <BulkActionBar
+              entityLabel="คู่มือระบบ"
+              totalCount={guides.length}
+              selectedCount={selectedGuideIds.length}
+              allSelected={guides.length > 0 && selectedGuideIds.length === guides.length}
+              onToggleSelectAll={() =>
+                setSelectedGuideIds(
+                  selectedGuideIds.length === guides.length
+                    ? []
+                    : guides.map((g) => g.id)
+                )
+              }
+              onClearSelection={() => setSelectedGuideIds([])}
+              onConfirmDeleteSelected={() => onBulkDeleteGuides(selectedGuideIds)}
+              onConfirmClearAll={onClearAllGuides}
+            />
+
+            <div className="divide-y divide-slate-100">
+              {guides.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  ยังไม่มีคู่มือระบบสารสนเทศ กดปุ่ม “เพิ่มคู่มือระบบ” เพื่อสร้างรายการใหม่
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditGuide(g)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>แก้ไข</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteGuide(g.id)}
-                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              ) : (
+                guides.map((g) => {
+                  const checked = selectedGuideIds.includes(g.id);
+                  return (
+                    <div
+                      key={g.id}
+                      className={`p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                        checked ? 'bg-[#eff6fc]/45' : ''
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleId(setSelectedGuideIds, g.id)}
+                          aria-label={`เลือกคู่มือ ${g.systemName}`}
+                          className="mt-1 w-4 h-4 rounded accent-[#2878c2] cursor-pointer shrink-0"
+                        />
+                        <div className="space-y-1 min-w-0">
+                          <div className="text-xs font-semibold text-[#2878c2]">{g.shortTag}</div>
+                          <div className="text-sm sm:text-base font-semibold text-slate-900">
+                            {g.systemName}
+                          </div>
+                          <p className="text-xs text-slate-600 line-clamp-2">{g.overview}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditGuide(g)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>แก้ไข</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteGuide(g.id)}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -379,36 +501,73 @@ export const AdminContentTab: React.FC<AdminContentTabProps> = ({
             </button>
           </div>
 
-          <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
-            {faqs.map((f) => (
-              <div
-                key={f.id}
-                className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
-              >
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-[#2878c2]">{f.category}</div>
-                  <div className="text-sm font-semibold text-slate-900">{f.question}</div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{f.answer}</p>
+          <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+            <BulkActionBar
+              entityLabel="คำถาม FAQ"
+              totalCount={faqs.length}
+              selectedCount={selectedFaqIds.length}
+              allSelected={faqs.length > 0 && selectedFaqIds.length === faqs.length}
+              onToggleSelectAll={() =>
+                setSelectedFaqIds(
+                  selectedFaqIds.length === faqs.length ? [] : faqs.map((f) => f.id)
+                )
+              }
+              onClearSelection={() => setSelectedFaqIds([])}
+              onConfirmDeleteSelected={() => onBulkDeleteFaqs(selectedFaqIds)}
+              onConfirmClearAll={onClearAllFaqs}
+            />
+
+            <div className="divide-y divide-slate-100">
+              {faqs.length === 0 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  ยังไม่มีคำถาม FAQ ในระบบ กดปุ่ม “เพิ่มคำถาม FAQ” เพื่อสร้างคำถามใหม่
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEditFaq(f)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>แก้ไข</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteFaq(f.id)}
-                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              ) : (
+                faqs.map((f) => {
+                  const checked = selectedFaqIds.includes(f.id);
+                  return (
+                    <div
+                      key={f.id}
+                      className={`p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 transition-colors ${
+                        checked ? 'bg-[#eff6fc]/45' : ''
+                      }`}
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleId(setSelectedFaqIds, f.id)}
+                          aria-label={`เลือกคำถาม ${f.question}`}
+                          className="mt-1 w-4 h-4 rounded accent-[#2878c2] cursor-pointer shrink-0"
+                        />
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-[#2878c2]">{f.category}</div>
+                          <div className="text-sm font-semibold text-slate-900">{f.question}</div>
+                          <p className="text-xs text-slate-600 leading-relaxed">{f.answer}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditFaq(f)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>แก้ไข</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteFaq(f.id)}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

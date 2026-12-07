@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
@@ -13,12 +13,15 @@ import {
 } from 'lucide-react';
 import { compressImageToDataUrl } from '../../services/dataService';
 import { AnnouncementItem, AnnouncementPriority } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminAnnouncementsTabProps {
   announcements: AnnouncementItem[];
   onSaveAnnouncement: (item: AnnouncementItem, triggerPush: boolean) => Promise<void> | void;
   onResendPush: (item: AnnouncementItem) => Promise<void> | void;
   onDeleteAnnouncement: (id: string) => Promise<void> | void;
+  onBulkDeleteAnnouncements: (ids: string[]) => Promise<void> | void;
+  onClearAllAnnouncements: () => Promise<void> | void;
 }
 
 const PRIORITY_LABELS: Record<AnnouncementPriority, { label: string; style: string }> = {
@@ -32,12 +35,33 @@ export const AdminAnnouncementsTab: React.FC<AdminAnnouncementsTabProps> = ({
   onSaveAnnouncement,
   onResendPush,
   onDeleteAnnouncement,
+  onBulkDeleteAnnouncements,
+  onClearAllAnnouncements,
 }) => {
   const [editing, setEditing] = useState<AnnouncementItem | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<AnnouncementItem | null>(null);
   const [pushFeedback, setPushFeedback] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const validIds = new Set(announcements.map((a) => a.id));
+    setSelectedIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [announcements]);
+
+  const allSelected =
+    announcements.length > 0 && selectedIds.length === announcements.length;
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedIds(allSelected ? [] : announcements.map((a) => a.id));
+  };
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -182,7 +206,19 @@ export const AdminAnnouncementsTab: React.FC<AdminAnnouncementsTabProps> = ({
       )}
 
       {/* Announcements List */}
-      <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+      <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+        <BulkActionBar
+          entityLabel="ข่าวประกาศ"
+          totalCount={announcements.length}
+          selectedCount={selectedIds.length}
+          allSelected={allSelected}
+          onToggleSelectAll={toggleSelectAll}
+          onClearSelection={() => setSelectedIds([])}
+          onConfirmDeleteSelected={() => onBulkDeleteAnnouncements(selectedIds)}
+          onConfirmClearAll={onClearAllAnnouncements}
+        />
+
+        <div className="divide-y divide-slate-100">
         {announcements.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500 space-y-2">
             <Megaphone className="w-8 h-8 text-slate-300 mx-auto" />
@@ -194,12 +230,22 @@ export const AdminAnnouncementsTab: React.FC<AdminAnnouncementsTabProps> = ({
         ) : (
           announcements.map((item) => {
             const meta = PRIORITY_LABELS[item.priority];
+            const isSelected = selectedIds.includes(item.id);
             return (
               <article
                 key={item.id}
-                className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/50"
+                className={`p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-colors ${
+                  isSelected ? 'bg-[#eff6fc]/45' : 'hover:bg-slate-50/50'
+                }`}
               >
-                <div className="flex items-start gap-4 min-w-0 flex-1">
+                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    onChange={() => toggleSelect(item.id)}
+                    aria-label={`เลือกประกาศ ${item.title}`}
+                    className="mt-1 w-4 h-4 rounded accent-[#2878c2] cursor-pointer shrink-0"
+                  />
                   {item.imageDataUrl && (
                     <img
                       src={item.imageDataUrl}
@@ -275,6 +321,7 @@ export const AdminAnnouncementsTab: React.FC<AdminAnnouncementsTabProps> = ({
             );
           })
         )}
+        </div>
       </div>
 
       {/* Add / Edit Announcement Modal */}

@@ -28,6 +28,7 @@ import {
   QueueStatus,
   UnitInfo,
 } from '../../types/sao';
+import { BulkActionBar } from './BulkActionBar';
 
 interface AdminQueueTabProps {
   queue: QueueEntry[];
@@ -46,6 +47,8 @@ interface AdminQueueTabProps {
   ) => Promise<void> | void;
   onReorderQueue: (ordered: QueueEntry[]) => Promise<void> | void;
   onDeleteQueue: (queueId: string) => Promise<void> | void;
+  onBulkDeleteQueue: (ids: string[]) => Promise<void> | void;
+  onClearAllQueue: () => Promise<void> | void;
   onAddQueue: (entry: {
     fullName: string;
     positionId?: string;
@@ -72,9 +75,11 @@ interface InlineQueueRowProps {
   total: number;
   positions: PositionItem[];
   unitSlotList: UnitSlotStatus[];
+  selected: boolean;
   busyAction: boolean;
   isDragging: boolean;
   isDragOver: boolean;
+  onToggleSelect: (id: string) => void;
   onDragStart: (index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
   onDrop: (index: number) => void;
@@ -106,9 +111,11 @@ const InlineQueueRow: React.FC<InlineQueueRowProps> = ({
   total,
   positions,
   unitSlotList,
+  selected,
   busyAction,
   isDragging,
   isDragOver,
+  onToggleSelect,
   onDragStart,
   onDragOver,
   onDrop,
@@ -177,11 +184,24 @@ const InlineQueueRow: React.FC<InlineQueueRowProps> = ({
       className={`transition-colors ${
         isDragOver
           ? 'bg-sky-50 ring-2 ring-inset ring-[#2878c2]/50'
+          : selected
+          ? 'bg-[#eff6fc]/90'
           : isCalling
           ? 'bg-[#eff6fc]/70'
           : 'hover:bg-slate-50/70'
       } ${isDragging ? 'opacity-50' : ''}`}
     >
+      {/* Row Selection Checkbox */}
+      <td className="py-2.5 pl-4 pr-1 w-10">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect(item.id)}
+          aria-label={`เลือกคิว ${item.fullName}`}
+          className="w-4 h-4 rounded accent-[#2878c2] cursor-pointer"
+        />
+      </td>
+
       {/* Order Handle + Move Arrows + Queue Number */}
       <td className="py-2.5 px-3 w-40">
         <div className="flex items-center gap-1.5">
@@ -429,6 +449,8 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
   onUpdateQueueFields,
   onReorderQueue,
   onDeleteQueue,
+  onBulkDeleteQueue,
+  onClearAllQueue,
   onAddQueue,
   onBulkAddQueue,
 }) => {
@@ -439,6 +461,12 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
   const [pendingDelete, setPendingDelete] = useState<QueueEntry | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [previewLoopIdx, setPreviewLoopIdx] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const valid = new Set(queue.map((q) => q.id));
+    setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
+  }, [queue]);
 
   // Quick-add row state
   const [newName, setNewName] = useState('');
@@ -721,11 +749,16 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
               {activePreviewEntry ? (
                 <div className="space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold tracking-wide">
-                    <span className={tvDisplayMode === 'loop' ? 'text-amber-300' : 'text-sky-300'}>
-                      {tvDisplayMode === 'loop'
-                        ? `AUTO-LOOP · รายชื่อที่ ${(previewLoopIdx % queue.length) + 1} จาก ${queue.length}`
-                        : `NOW CALLING · เรียกเมื่อ ${activePreviewEntry.calledAt || '--:--'} น.`}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-300/40 font-mono text-xs font-bold text-amber-300 tabular-nums">
+                        คิว {activePreviewEntry.queueNumber}
+                      </span>
+                      <span className={tvDisplayMode === 'loop' ? 'text-amber-300' : 'text-sky-300'}>
+                        {tvDisplayMode === 'loop'
+                          ? `วนอัตโนมัติ ${(previewLoopIdx % queue.length) + 1}/${queue.length}`
+                          : `เรียกเมื่อ ${activePreviewEntry.calledAt || '--:--'} น.`}
+                      </span>
+                    </div>
                     {tvDisplayMode === 'live' && activePreviewEntry.recallCount > 0 && (
                       <span className="text-amber-300">
                         เรียกซ้ำครั้งที่ {activePreviewEntry.recallCount}
@@ -733,20 +766,15 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-baseline gap-4 flex-wrap">
-                    <span className="font-mono text-4xl sm:text-5xl font-bold text-amber-300 tabular-nums">
-                      {activePreviewEntry.queueNumber}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-2xl sm:text-3xl font-bold text-white leading-tight">
-                        {activePreviewEntry.fullName}
-                      </div>
-                      {activePreviewEntry.positionTitle && (
-                        <div className="text-sm sm:text-base text-sky-200 mt-1">
-                          ตำแหน่ง {activePreviewEntry.positionTitle}
-                        </div>
-                      )}
+                  <div className="space-y-1">
+                    <div className="text-xl sm:text-2xl font-bold text-white leading-tight truncate">
+                      {activePreviewEntry.fullName}
                     </div>
+                    {activePreviewEntry.positionTitle && (
+                      <div className="text-sm sm:text-base text-sky-200 truncate">
+                        ตำแหน่ง {activePreviewEntry.positionTitle}
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded-xl bg-[#0a1a2b] border border-sky-400/25 px-4 py-3">
@@ -1053,6 +1081,23 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
           </div>
         </form>
 
+        {/* Bulk Selection & Clear All Bar */}
+        <BulkActionBar
+          entityLabel="คิวรายงานตัว"
+          totalCount={queue.length}
+          selectedCount={selectedIds.length}
+          allSelected={queue.length > 0 && selectedIds.length === queue.length}
+          busy={busyAction}
+          onToggleSelectAll={() =>
+            setSelectedIds((prev) =>
+              prev.length === queue.length ? [] : queue.map((q) => q.id)
+            )
+          }
+          onClearSelection={() => setSelectedIds([])}
+          onConfirmDeleteSelected={() => runAction(() => onBulkDeleteQueue(selectedIds))}
+          onConfirmClearAll={() => runAction(() => onClearAllQueue())}
+        />
+
         {/* Data Grid */}
         {queue.length === 0 ? (
           <div className="p-10 text-center space-y-2">
@@ -1064,9 +1109,12 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1040px]">
+            <table className="w-full text-left border-collapse min-w-[1080px]">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
+                  <th className="py-3 pl-4 pr-1 w-10">
+                    <span className="sr-only">เลือก</span>
+                  </th>
                   <th className="py-3 px-3 w-40">สลับลำดับ / คิว</th>
                   <th className="py-3 px-2.5">ชื่อ–นามสกุล</th>
                   <th className="py-3 px-2.5 w-60">ตำแหน่ง</th>
@@ -1084,9 +1132,15 @@ export const AdminQueueTab: React.FC<AdminQueueTabProps> = ({
                     total={queue.length}
                     positions={positions}
                     unitSlotList={unitSlotList}
+                    selected={selectedIds.includes(item.id)}
                     busyAction={busyAction}
                     isDragging={dragIdx === idx}
                     isDragOver={dragOverIdx === idx && dragIdx !== idx}
+                    onToggleSelect={(id) =>
+                      setSelectedIds((prev) =>
+                        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                      )
+                    }
                     onDragStart={(i) => setDragIdx(i)}
                     onDragOver={(e, i) => {
                       e.preventDefault();
