@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Award,
   BookOpenCheck,
@@ -7,13 +7,17 @@ import {
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
+  ExternalLink,
   FileCheck2,
   Gamepad2,
+  Image as ImageIcon,
   Megaphone,
   PlayCircle,
   Shield,
   Smartphone,
   Trophy,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import { BADGE_DEFINITIONS } from '../../data/mockData';
 import {
@@ -35,7 +39,7 @@ interface HomeTabProps {
   profile: UserProfile | null;
   settings: AppSettings;
   assignedUnit: UnitInfo | undefined;
-  latestAnnouncement: AnnouncementItem | undefined;
+  announcements: AnnouncementItem[];
   metrics: {
     docsPct: number;
     checkedRelevantCount: number;
@@ -61,38 +65,49 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   profile,
   settings,
   assignedUnit,
-  latestAnnouncement,
+  announcements,
   metrics,
   onNavigateTab,
   onOpenUnitDetail,
   onOpenInstallGuide,
   onOpenAnnouncements,
 }) => {
+  const [zoomedPoster, setZoomedPoster] = useState<AnnouncementItem | null>(null);
   const isCivilServant = !profile || profile.personnelType === 'civil_servant';
+
+  const latestAnnouncement = announcements[0];
+  const imageBanners = announcements.filter(
+    (item) => Boolean(item.imageDataUrl) && item.showImageOnHome !== false
+  );
 
   // Dynamic storytelling tip based on user's actual progress
   const storyTip =
-    metrics.docsPct < 100
+    metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
       ? `ตอนนี้คุณเตรียมเอกสารไปแล้ว ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการครับ แนะนำเช็กเอกสารให้ครบก่อนวันรายงานตัว พร้อมเปิดดูตัวอย่าง PDF จาก Google Drive ได้เลย!`
       : metrics.completedStagesCount < metrics.totalStages
-        ? 'เอกสารพร้อม 100% แล้ว! ก้าวต่อไปมาลุยภารกิจ 4 ด่านและมินิเกมสั้นๆ กับพี่ภูมิ เพื่อทำความเข้าใจชีวิตการทำงานใน สตง. แบบสบายๆ กันครับ'
+        ? `มาลุยภารกิจ ${metrics.totalStages} ด่านและมินิเกมสั้นๆ กับพี่ภูมิ เพื่อทำความเข้าใจชีวิตการทำงาน สิทธิสวัสดิการ และระบบดิจิทัลของ สตง. แบบสบายๆ กันครับ`
         : 'สุดยอดเลยครับ! คุณพร้อมเต็มร้อยสำหรับการเริ่มต้นบทบาทใหม่ในสำนักงานการตรวจเงินแผ่นดินแล้ว พี่ภูมิขอเป็นกำลังใจให้ตลอดช่วงทดลองปฏิบัติงานครับ';
 
   const timelinePhases = [
     {
       phase: 'บทที่ 1 · ก่อนวันรายงานตัว',
       title: 'เตรียมเอกสาร & เช็กที่พัก',
-      description: 'เช็กลิสต์เอกสารพร้อมพรีวิวตัวอย่างจาก Google Drive และดูสถานะบ้านพักของหน่วยบรรจุ',
-      statusText: `เอกสารครบ ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการ`,
-      completed: metrics.docsPct === 100,
+      description:
+        'เช็กลิสต์เอกสารพร้อมพรีวิวตัวอย่างจาก Google Drive และดูสถานะบ้านพักของหน่วยบรรจุ',
+      statusText:
+        metrics.totalRelevantDocs > 0
+          ? `เอกสารครบ ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการ`
+          : 'รออัปเดตรายการเอกสารจาก สบท.',
+      completed: metrics.totalRelevantDocs > 0 && metrics.docsPct === 100,
       actionLabel: 'ไปเตรียมเอกสาร',
       onClick: () => onNavigateTab('checklist'),
       icon: FileCheck2,
     },
     {
       phase: 'บทที่ 2 · วันรายงานตัวและปฐมนิเทศ',
-      title: 'ภารกิจ 4 ด่าน & มินิเกม',
-      description: 'ทำ Pre-test เรียนรู้ผ่านสถานการณ์จำลอง เล่นมินิเกมทบทวน และทำ Post-test วัดพัฒนาการ',
+      title: `ภารกิจ ${metrics.totalStages} ด่าน & มินิเกม`,
+      description:
+        'ทำ Pre-test เรียนรู้ผ่านสถานการณ์จำลอง เล่นมินิเกมทบทวน และทำ Post-test วัดพัฒนาการ',
       statusText: `ผ่านภารกิจ ${metrics.completedStagesCount}/${metrics.totalStages} ด่าน`,
       completed: metrics.questsPct === 100,
       actionLabel: 'เข้าสู่ภารกิจเรียนรู้',
@@ -102,9 +117,15 @@ export const HomeTab: React.FC<HomeTabProps> = ({
     {
       phase: 'บทที่ 3 · ทดลองปฏิบัติงาน 6 เดือน',
       title: 'ตั้งค่าระบบดิจิทัล สตง.',
-      description: 'ดูคลิปแนะนำสั้นๆ และคู่มือตั้งค่า DPIS 6, e-Office และระบบลาออนไลน์อย่างง่าย',
-      statusText: `ดูคลิปแล้ว ${metrics.watchedVideosCount}/${metrics.totalVideos} เรื่อง`,
-      completed: metrics.videosPct === 100 && metrics.completedStagesCount >= 2,
+      description:
+        'ดูคลิปแนะนำสั้นๆ และคู่มือตั้งค่า DPIS 6, e-Office และระบบลาออนไลน์อย่างง่าย',
+      statusText:
+        metrics.totalVideos > 0
+          ? `ดูคลิปแล้ว ${metrics.watchedVideosCount}/${metrics.totalVideos} เรื่อง`
+          : 'เปิดดูคู่มือและคลิปแนะนำ',
+      completed:
+        (metrics.totalVideos === 0 || metrics.videosPct === 100) &&
+        metrics.completedStagesCount >= 2,
       actionLabel: 'เปิดคลิป & คู่มือ',
       onClick: () => onNavigateTab('learn', 'media'),
       icon: CalendarClock,
@@ -175,7 +196,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 />
               </div>
               <p className="text-xs text-slate-500 mt-2 tabular-nums">
-                พร้อมแล้ว {metrics.checkedRelevantCount}/{metrics.totalRelevantDocs} รายการ
+                {metrics.totalRelevantDocs > 0
+                  ? `พร้อมแล้ว ${metrics.checkedRelevantCount}/${metrics.totalRelevantDocs} รายการ`
+                  : 'ยังไม่มีรายการเอกสาร'}
               </p>
             </button>
 
@@ -200,7 +223,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 />
               </div>
               <p className="text-xs text-slate-500 mt-2 tabular-nums">
-                ดูแล้ว {metrics.watchedVideosCount}/{metrics.totalVideos} เรื่อง
+                {metrics.totalVideos > 0
+                  ? `ดูแล้ว ${metrics.watchedVideosCount}/${metrics.totalVideos} เรื่อง`
+                  : 'ยังไม่มีคลิปวิดีโอ'}
               </p>
             </button>
 
@@ -232,7 +257,102 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         </div>
       </section>
 
-      {/* Latest Announcement Highlight Strip */}
+      {/* Home Image Announcement Posters (Uploaded from Admin) */}
+      {imageBanners.length > 0 && (
+        <section className="space-y-3" aria-label="รูปภาพประกาศข่าวสาร">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base sm:text-lg font-semibold text-slate-900 flex items-center gap-2">
+              <ImageIcon className="w-5 h-5 text-[#2878c2]" />
+              <span>ประกาศภาพข่าวประชาสัมพันธ์ สบท.</span>
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenAnnouncements}
+              className="text-xs font-semibold text-[#2878c2] hover:underline flex items-center gap-0.5"
+            >
+              <span>ดูประกาศทั้งหมด</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div
+            className={`grid gap-4 ${
+              imageBanners.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'
+            }`}
+          >
+            {imageBanners.map((banner) => (
+              <article
+                key={banner.id}
+                className="rounded-2xl bg-white border border-slate-200 overflow-hidden flex flex-col justify-between shadow-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setZoomedPoster(banner)}
+                  className="relative group block w-full bg-slate-100 overflow-hidden text-left"
+                >
+                  <img
+                    src={banner.imageDataUrl}
+                    alt={banner.title}
+                    className="w-full max-h-[380px] object-contain bg-slate-50 mx-auto transition-transform duration-300 group-hover:scale-[1.01]"
+                  />
+                  <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-900/75 text-white text-xs font-medium inline-flex items-center gap-1.5 backdrop-blur-xs">
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    <span>แตะเพื่อขยายรูป</span>
+                  </span>
+                </button>
+
+                <div className="p-4 sm:p-5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span
+                      className={`font-semibold ${
+                        banner.priority === 'urgent'
+                          ? 'text-rose-700'
+                          : banner.priority === 'schedule'
+                            ? 'text-[#194f82]'
+                            : 'text-slate-600'
+                      }`}
+                    >
+                      {banner.priority === 'urgent'
+                        ? 'ประกาศด่วน'
+                        : banner.priority === 'schedule'
+                          ? 'กำหนดการ'
+                          : 'ข่าวประชาสัมพันธ์'}
+                    </span>
+                    <span className="text-slate-400 tabular-nums">
+                      {new Date(banner.createdAt).toLocaleDateString('th-TH', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <h3 className="text-sm sm:text-base font-semibold text-slate-900">
+                    {banner.title}
+                  </h3>
+                  {banner.body && (
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-3">
+                      {banner.body}
+                    </p>
+                  )}
+                  {banner.linkUrl && (
+                    <a
+                      href={banner.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#2878c2] hover:underline pt-1"
+                    >
+                      <span>เปิดลิงก์แนบเพิ่มเติม</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Latest Text Announcement Highlight Strip */}
       {latestAnnouncement && (
         <button
           type="button"
@@ -262,12 +382,16 @@ export const HomeTab: React.FC<HomeTabProps> = ({
       {/* Storytelling Character Dialogue Card */}
       <StoryDialogueBar
         character="phum"
-        speakerName="พี่ภูมิ (นกฮูกผู้พิทักษ์ความโปร่งใส)"
-        speakerRole="เพื่อนคู่คิดชาว สตง."
+        speakerName="พี่ภูมิ (นกฮูกพี่เลี้ยงชาว สตง.)"
+        speakerRole="เพื่อนคู่คิดบุคลากรบรรจุใหม่"
         message={storyTip}
-        actionLabel={metrics.docsPct < 100 ? 'ไปเช็กเอกสาร' : 'เล่นมินิเกม'}
+        actionLabel={
+          metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
+            ? 'ไปเช็กเอกสาร'
+            : 'เล่นมินิเกม'
+        }
         onAction={() =>
-          metrics.docsPct < 100
+          metrics.totalRelevantDocs > 0 && metrics.docsPct < 100
             ? onNavigateTab('checklist')
             : onNavigateTab('learn', settings.enableMiniGames ? 'minigame' : 'quest')
         }
@@ -286,10 +410,10 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                   มินิเกมทบทวนความรู้ · ผ่านแล้ว {metrics.completedMiniGamesCount}/2
                 </div>
                 <h3 className="text-base font-semibold text-slate-900 mt-0.5">
-                  ลองเล่นเกมคัดแยกแฟ้ม & นักสืบ สตง.
+                  ลองเล่นเกมคัดแยกแฟ้ม & เช็กชัวร์สิทธิ สตง.
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  เล่นสั้นๆ 2 นาที เข้าใจระเบียบแบบสนุกและได้คะแนน XP
+                  เล่นสั้นๆ 2 นาที เข้าใจเอกสารและสิทธิประโยชน์แบบสนุกและได้คะแนน XP
                 </p>
               </div>
             </div>
@@ -336,7 +460,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         </section>
       </div>
 
-      {/* Assigned Unit Quick Access */}
+      {/* Assigned Unit Quick Access (only if user later selected one) */}
       {assignedUnit && (
         <section className="rounded-2xl bg-white border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -536,6 +660,47 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           })}
         </div>
       </section>
+
+      {/* Poster Lightbox Modal */}
+      {zoomedPoster && zoomedPoster.imageDataUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setZoomedPoster(null)}
+        >
+          <div
+            className="w-full max-w-3xl max-h-[92vh] bg-white rounded-2xl overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
+              <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+                {zoomedPoster.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setZoomedPoster(null)}
+                aria-label="ปิดภาพขยาย"
+                className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto bg-slate-50 p-3 flex items-center justify-center">
+              <img
+                src={zoomedPoster.imageDataUrl}
+                alt={zoomedPoster.title}
+                className="max-w-full max-h-[72vh] object-contain rounded-lg"
+              />
+            </div>
+            {zoomedPoster.body && (
+              <div className="px-5 py-3.5 border-t border-slate-100 text-xs sm:text-sm text-slate-700 leading-relaxed">
+                {zoomedPoster.body}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

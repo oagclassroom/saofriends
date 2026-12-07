@@ -1,0 +1,420 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'oagclassroom@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidBoundedStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    // --- Entity Validation Blueprints ---
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'createdAt']) &&
+        isValidString(data.email, 3, 200) &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+        'appName', 'welcomeHeadline', 'welcomeSubtitle', 'organizationCredit',
+        'defaultBatchCode', 'enableMiniGames', 'enableMobileNotifications',
+        'enableTvSoundByDefault', 'tvFooterNotice', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'appName', 'welcomeHeadline', 'welcomeSubtitle', 'organizationCredit',
+        'defaultBatchCode', 'enableMiniGames', 'enableMobileNotifications',
+        'enableTvSoundByDefault', 'tvFooterNotice', 'updatedAt'
+      ]) &&
+      isValidString(data.appName, 1, 100) &&
+      isValidString(data.welcomeHeadline, 1, 200) &&
+      isValidString(data.welcomeSubtitle, 0, 500) &&
+      isValidString(data.organizationCredit, 1, 250) &&
+      isValidString(data.defaultBatchCode, 0, 100) &&
+      data.enableMiniGames is bool &&
+      data.enableMobileNotifications is bool &&
+      data.enableTvSoundByDefault is bool &&
+      isValidString(data.tvFooterNotice, 0, 400) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidUnit(data, docId) {
+      return data.keys().hasAll([
+        'id', 'name', 'shortName', 'province', 'region', 'housingStatus',
+        'housingDetails', 'rentAllowanceSummary', 'employeeHousingNote',
+        'coordinatorName', 'coordinatorRole', 'coordinatorPhone',
+        'mapsUrl', 'address', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'name', 'shortName', 'province', 'region', 'housingStatus',
+        'housingDetails', 'rentAllowanceSummary', 'employeeHousingNote',
+        'coordinatorName', 'coordinatorRole', 'coordinatorPhone',
+        'mapsUrl', 'address', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.name, 1, 250) &&
+      isValidString(data.shortName, 1, 120) &&
+      isValidString(data.province, 0, 100) &&
+      isValidString(data.region, 0, 100) &&
+      data.housingStatus in ['available', 'limited', 'none'] &&
+      isValidString(data.housingDetails, 0, 2000) &&
+      isValidString(data.rentAllowanceSummary, 0, 2000) &&
+      isValidString(data.employeeHousingNote, 0, 2000) &&
+      isValidString(data.coordinatorName, 0, 200) &&
+      isValidString(data.coordinatorRole, 0, 200) &&
+      isValidString(data.coordinatorPhone, 0, 80) &&
+      isValidString(data.mapsUrl, 0, 600) &&
+      isValidString(data.address, 0, 500) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidQueueEntry(data, docId) {
+      return data.keys().hasAll([
+        'id', 'queueNumber', 'fullName', 'personnelType', 'batchCode',
+        'unitId', 'status', 'recallCount', 'orderIndex', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'queueNumber', 'fullName', 'personnelType', 'batchCode',
+        'unitId', 'status', 'calledAt', 'recallCount', 'orderIndex', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.queueNumber, 1, 32) &&
+      isValidString(data.fullName, 1, 200) &&
+      data.personnelType in ['civil_servant', 'employee'] &&
+      isValidString(data.batchCode, 0, 100) &&
+      isValidString(data.unitId, 0, 128) &&
+      data.status in ['waiting', 'calling', 'completed'] &&
+      isOptionalString(data, 'calledAt', 40) &&
+      data.recallCount is int && data.recallCount >= 0 && data.recallCount <= 999 &&
+      data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000000 &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidDocumentItem(data, docId) {
+      return data.keys().hasAll([
+        'id', 'title', 'category', 'copiesRequired', 'applicableTo',
+        'summary', 'preparationSteps', 'sampleNote', 'commonMistake', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'title', 'category', 'copiesRequired', 'applicableTo',
+        'summary', 'preparationSteps', 'sampleNote', 'commonMistake',
+        'driveUrl', 'driveLabel', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.title, 1, 250) &&
+      data.category in ['รายงานตัว', 'ตรวจประวัติ', 'สิทธิสวัสดิการ'] &&
+      isValidString(data.copiesRequired, 0, 150) &&
+      data.applicableTo in ['all', 'civil_servant', 'employee'] &&
+      isValidString(data.summary, 0, 1000) &&
+      isValidBoundedStringList(data.preparationSteps, 20) &&
+      isValidString(data.sampleNote, 0, 1000) &&
+      isValidString(data.commonMistake, 0, 1000) &&
+      isOptionalString(data, 'driveUrl', 600) &&
+      isOptionalString(data, 'driveLabel', 200) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidVideo(data, docId) {
+      return data.keys().hasAll([
+        'id', 'title', 'category', 'duration', 'youtubeId',
+        'summary', 'keyTakeaways', 'xpReward', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'title', 'category', 'duration', 'youtubeId',
+        'videoUrl', 'summary', 'keyTakeaways', 'xpReward', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.title, 1, 250) &&
+      isValidString(data.category, 0, 100) &&
+      isValidString(data.duration, 0, 40) &&
+      isValidString(data.youtubeId, 0, 100) &&
+      isOptionalString(data, 'videoUrl', 600) &&
+      isValidString(data.summary, 0, 1500) &&
+      isValidBoundedStringList(data.keyTakeaways, 20) &&
+      data.xpReward is int && data.xpReward >= 0 && data.xpReward <= 1000 &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidSystemGuide(data, docId) {
+      return data.keys().hasAll([
+        'id', 'systemName', 'shortTag', 'overview', 'loginFormat',
+        'steps', 'troubleshooting', 'supportContact', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'systemName', 'shortTag', 'overview', 'loginFormat',
+        'steps', 'troubleshooting', 'supportContact', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.systemName, 1, 250) &&
+      isValidString(data.shortTag, 0, 100) &&
+      isValidString(data.overview, 0, 1500) &&
+      isValidString(data.loginFormat, 0, 500) &&
+      isValidBoundedStringList(data.steps, 25) &&
+      isValidString(data.troubleshooting, 0, 1000) &&
+      isValidString(data.supportContact, 0, 300) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidFaq(data, docId) {
+      return data.keys().hasAll([
+        'id', 'category', 'question', 'answer', 'applicableTo', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'category', 'question', 'answer', 'applicableTo', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      data.category in ['รายงานตัว', 'บ้านพักและสิทธิประโยชน์', 'ระบบสารสนเทศ', 'ทดลองปฏิบัติงาน'] &&
+      isValidString(data.question, 1, 400) &&
+      isValidString(data.answer, 1, 3000) &&
+      data.applicableTo in ['all', 'civil_servant', 'employee'] &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidAnnouncement(data, docId) {
+      return data.keys().hasAll([
+        'id', 'title', 'body', 'priority', 'notifyMobile',
+        'showImageOnHome', 'pushNonce', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'title', 'body', 'priority', 'notifyMobile',
+        'showImageOnHome', 'imageDataUrl', 'linkUrl', 'pushNonce',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidString(data.title, 1, 250) &&
+      isValidString(data.body, 0, 3000) &&
+      data.priority in ['urgent', 'schedule', 'general'] &&
+      data.notifyMobile is bool &&
+      data.showImageOnHome is bool &&
+      isOptionalString(data, 'imageDataUrl', 450000) &&
+      isOptionalString(data, 'linkUrl', 600) &&
+      data.pushNonce is int && data.pushNonce >= 0 && data.pushNonce <= 100000 &&
+      isValidString(data.createdAt, 10, 40) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidAnalytics(data, docId) {
+      return data.keys().hasAll([
+        'id', 'anonymousId', 'personnelType', 'batchCode', 'totalQuestions',
+        'completedStageIds', 'docsCompletionPct', 'videosCompletionPct', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'anonymousId', 'personnelType', 'batchCode',
+        'preTestScore', 'postTestScore', 'totalQuestions',
+        'completedStageIds', 'docsCompletionPct', 'videosCompletionPct',
+        'satisfactionRating', 'updatedAt'
+      ]) &&
+      data.id == docId &&
+      isValidId(data.id) &&
+      isValidId(data.anonymousId) &&
+      data.personnelType in ['civil_servant', 'employee'] &&
+      isValidString(data.batchCode, 0, 100) &&
+      (!('preTestScore' in data) || data.preTestScore == null || (data.preTestScore is int && data.preTestScore >= 0 && data.preTestScore <= 50)) &&
+      (!('postTestScore' in data) || data.postTestScore == null || (data.postTestScore is int && data.postTestScore >= 0 && data.postTestScore <= 50)) &&
+      data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 50 &&
+      isValidBoundedStringList(data.completedStageIds, 10) &&
+      data.docsCompletionPct is int && data.docsCompletionPct >= 0 && data.docsCompletionPct <= 100 &&
+      data.videosCompletionPct is int && data.videosCompletionPct >= 0 && data.videosCompletionPct <= 100 &&
+      (!('satisfactionRating' in data) || data.satisfactionRating == null || (data.satisfactionRating is int && data.satisfactionRating >= 1 && data.satisfactionRating <= 5)) &&
+      data.updatedAt == request.time;
+    }
+
+    // --- Collection Match Rules ---
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admin registry (RBAC)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(adminId) && isValidAdminUser(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(adminId) && isAdmin();
+    }
+
+    // Global App Settings (public read for portal & /tv, admin write)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'app';
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'app' && isValidAppSettings(incoming()) && isAdmin();
+      allow update: if isSignedIn() && isValidId(settingId) && settingId == 'app' && isValidAppSettings(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'appName', 'welcomeHeadline', 'welcomeSubtitle', 'organizationCredit',
+          'defaultBatchCode', 'enableMiniGames', 'enableMobileNotifications',
+          'enableTvSoundByDefault', 'tvFooterNotice', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // SAO Units & Housing
+    match /units/{unitId} {
+      allow get: if isValidId(unitId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(unitId) && isValidUnit(incoming(), unitId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(unitId) && isValidUnit(incoming(), unitId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortName', 'province', 'region', 'housingStatus',
+          'housingDetails', 'rentAllowanceSummary', 'employeeHousingNote',
+          'coordinatorName', 'coordinatorRole', 'coordinatorPhone',
+          'mapsUrl', 'address', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(unitId) && isAdmin();
+    }
+
+    // Live Reporting-Day Queue (public read for /tv display, admin write)
+    match /queue/{queueId} {
+      allow get: if isValidId(queueId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(queueId) && isValidQueueEntry(incoming(), queueId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(queueId) && isValidQueueEntry(incoming(), queueId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'queueNumber', 'fullName', 'personnelType', 'batchCode',
+          'unitId', 'status', 'calledAt', 'recallCount', 'orderIndex', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(queueId) && isAdmin();
+    }
+
+    // Checklist Documents
+    match /documents/{documentId} {
+      allow get: if isValidId(documentId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(documentId) && isValidDocumentItem(incoming(), documentId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(documentId) && isValidDocumentItem(incoming(), documentId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'copiesRequired', 'applicableTo',
+          'summary', 'preparationSteps', 'sampleNote', 'commonMistake',
+          'driveUrl', 'driveLabel', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(documentId) && isAdmin();
+    }
+
+    // Micro-learning Videos
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(videoId) && isValidVideo(incoming(), videoId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(videoId) && isValidVideo(incoming(), videoId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'duration', 'youtubeId', 'videoUrl',
+          'summary', 'keyTakeaways', 'xpReward', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(videoId) && isAdmin();
+    }
+
+    // IT System Guides
+    match /guides/{guideId} {
+      allow get: if isValidId(guideId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(guideId) && isValidSystemGuide(incoming(), guideId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(guideId) && isValidSystemGuide(incoming(), guideId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'systemName', 'shortTag', 'overview', 'loginFormat',
+          'steps', 'troubleshooting', 'supportContact', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(guideId) && isAdmin();
+    }
+
+    // FAQs
+    match /faqs/{faqId} {
+      allow get: if isValidId(faqId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(faqId) && isValidFaq(incoming(), faqId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(faqId) && isValidFaq(incoming(), faqId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'question', 'answer', 'applicableTo', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(faqId) && isAdmin();
+    }
+
+    // Announcements & Image Banners & Push Triggers
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if true;
+      allow create: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming(), announcementId) && isAdmin();
+      allow update: if isSignedIn() && isValidId(announcementId) && isValidAnnouncement(incoming(), announcementId) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'body', 'priority', 'notifyMobile',
+          'showImageOnHome', 'imageDataUrl', 'linkUrl', 'pushNonce', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(announcementId) && isAdmin();
+    }
+
+    // PDPA-Safe Anonymized Learning Analytics (Admin-only reads; strictly validated anonymous submission)
+    match /analytics/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(recordId) && isValidAnalytics(incoming(), recordId);
+      allow update: if isValidId(recordId) && isValidAnalytics(incoming(), recordId) &&
+        incoming().id == existing().id &&
+        incoming().anonymousId == existing().anonymousId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'personnelType', 'batchCode', 'preTestScore', 'postTestScore',
+          'totalQuestions', 'completedStageIds', 'docsCompletionPct',
+          'videosCompletionPct', 'satisfactionRating', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(recordId) && isAdmin();
+    }
+  }
+}

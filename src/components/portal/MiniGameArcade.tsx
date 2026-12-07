@@ -10,7 +10,7 @@ import {
   Trophy,
   XCircle,
 } from 'lucide-react';
-import { MINIGAME_DOC_CARDS, MINIGAME_INTEGRITY_CARDS } from '../../data/mockData';
+import { MINIGAME_DOC_CARDS, MINIGAME_WORKLIFE_CARDS } from '../../data/mockData';
 import { PixelCharacter, StoryDialogueBar } from '../pixel/PixelArtEngine';
 
 interface MiniGameArcadeProps {
@@ -18,7 +18,7 @@ interface MiniGameArcadeProps {
   onCompleteMiniGame: (gameId: string) => void;
 }
 
-type ActiveGameId = 'doc-sorter' | 'integrity-radar' | null;
+type ActiveGameId = 'doc-sorter' | 'worklife-rules' | null;
 
 export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
   completedMiniGameIds,
@@ -47,8 +47,8 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
   const totalCards =
     activeGame === 'doc-sorter'
       ? MINIGAME_DOC_CARDS.length
-      : activeGame === 'integrity-radar'
-        ? MINIGAME_INTEGRITY_CARDS.length
+      : activeGame === 'worklife-rules'
+        ? MINIGAME_WORKLIFE_CARDS.length
         : 0;
 
   const handleAnswerDoc = (choiceValid: boolean) => {
@@ -64,9 +64,9 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
     });
   };
 
-  const handleAnswerIntegrity = (choiceAllowed: boolean) => {
+  const handleAnswerWorkRule = (choiceAllowed: boolean) => {
     if (feedback) return;
-    const card = MINIGAME_INTEGRITY_CARDS[cardIndex];
+    const card = MINIGAME_WORKLIFE_CARDS[cardIndex];
     const correct = choiceAllowed === card.isAllowed;
     const nextScore = correct ? score + 1 : score;
     setScore(nextScore);
@@ -92,13 +92,13 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
 
   if (!activeGame) {
     const docDone = completedMiniGameIds.includes('doc-sorter');
-    const integrityDone = completedMiniGameIds.includes('integrity-radar');
+    const worklifeDone = completedMiniGameIds.includes('worklife-rules');
 
     return (
       <div className="space-y-5">
         <StoryDialogueBar
           character="phum"
-          speakerName="พี่ภูมิ (นกฮูกผู้พิทักษ์)"
+          speakerName="พี่ภูมิ (นกฮูกพี่เลี้ยงชาว สตง.)"
           speakerRole="ผู้ช่วยทบทวนความรู้"
           message="พักจากการอ่านระเบียบยาวๆ มาลองเล่นมินิเกมสั้นๆ กันครับ ไม่ยากไม่ง่ายเกินไป เล่นจบ 2 เกมรับโบนัส +150 XP พร้อมเหรียญตราเซียนมินิเกม สตง.!"
         />
@@ -109,7 +109,7 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#2878c2]">
-                  มินิเกมที่ 1 · 6 ข้อ · +75 XP
+                  มินิเกมที่ 1 · {MINIGAME_DOC_CARDS.length} ข้อ · +75 XP
                 </span>
                 {docDone ? (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
@@ -130,7 +130,7 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
                     คัดแยกแฟ้มวันรายงานตัว
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    ช่วยน้องแพรตรวจสอบเอกสาร 6 ชิ้น ว่าชิ้นไหน “ผ่านเกณฑ์” หรือ “ยังไม่ถูกต้อง”
+                    ช่วยน้องแพรตรวจสอบเอกสาร {MINIGAME_DOC_CARDS.length} ชิ้น ว่าชิ้นไหน “ผ่านเกณฑ์” หรือ “ยังไม่ถูกต้อง”
                   </p>
                 </div>
               </div>
@@ -155,9 +155,9 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-amber-700">
-                  มินิเกมที่ 2 · 5 สถานการณ์ · +75 XP
+                  มินิเกมที่ 2 · {MINIGAME_WORKLIFE_CARDS.length} สถานการณ์ · +75 XP
                 </span>
-                {integrityDone ? (
+                {worklifeDone ? (
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                     <CheckCircle2 className="w-4 h-4" />
                     ผ่านแล้ว
@@ -173,10 +173,10 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-semibold text-slate-900">
-                    นักสืบความโปร่งใส สตง.
+                    เช็กชัวร์สิทธิและระเบียบ สตง.
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                    ตัดสินใจฉับไวใน 5 สถานการณ์จริงของข้าราชการ สตง. ว่า “ทำได้ถูกระเบียบ” หรือ “เสี่ยงผิดระเบียบ”
+                    ทบทวน {MINIGAME_WORKLIFE_CARDS.length} สถานการณ์ใกล้ตัว เรื่องการลา สวัสดิการ ค่าเช่าบ้าน และระบบสารสนเทศ
                   </p>
                 </div>
               </div>
@@ -184,15 +184,15 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
 
             <button
               type="button"
-              onClick={() => startGame('integrity-radar')}
+              onClick={() => startGame('worklife-rules')}
               className={`min-h-[44px] w-full px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
-                integrityDone
+                worklifeDone
                   ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
                   : 'bg-[#2878c2] hover:bg-[#1f63a3] text-white'
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{integrityDone ? 'เล่นทบทวนอีกครั้ง' : 'เริ่มภารกิจนักสืบ'}</span>
+              <span>{worklifeDone ? 'เล่นทบทวนอีกครั้ง' : 'เริ่มทดสอบสิทธิและระเบียบ'}</span>
             </button>
           </article>
         </div>
@@ -213,7 +213,7 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
           <div className="text-xs font-semibold text-[#2878c2]">
             {activeGame === 'doc-sorter'
               ? 'มินิเกม: คัดแยกแฟ้มวันรายงานตัว'
-              : 'มินิเกม: นักสืบความโปร่งใส สตง.'}
+              : 'มินิเกม: เช็กชัวร์สิทธิและระเบียบ สตง.'}
           </div>
           <h3 className="text-xl sm:text-2xl font-bold text-slate-900">
             {passed ? 'ยอดเยี่ยมมาก! ผ่านด่านเรียบร้อย' : 'เกือบผ่านแล้ว ลองอีกครั้งนะครับ'}
@@ -257,13 +257,12 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
 
   return (
     <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
-      {/* Top Game Status Strip */}
       <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-4">
         <div>
           <div className="text-xs font-semibold text-[#2878c2]">
             {activeGame === 'doc-sorter'
               ? 'คัดแยกแฟ้มวันรายงานตัว'
-              : 'นักสืบความโปร่งใส สตง.'}
+              : 'เช็กชัวร์สิทธิและระเบียบ สตง.'}
           </div>
           <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
             ข้อที่ {cardIndex + 1} / {totalCards} · คะแนน {score} · ต่อเนื่อง {streak}
@@ -325,10 +324,10 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
           <>
             <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-5 sm:p-6 space-y-2">
               <div className="text-xs font-medium text-amber-800">
-                สถานการณ์ในชีวิตการทำงาน สตง.
+                สถานการณ์สิทธิและระเบียบการปฏิบัติงาน สตง.
               </div>
               <p className="text-base sm:text-lg font-semibold text-slate-900 leading-relaxed">
-                {MINIGAME_INTEGRITY_CARDS[cardIndex].situation}
+                {MINIGAME_WORKLIFE_CARDS[cardIndex].situation}
               </p>
             </div>
 
@@ -336,7 +335,7 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => handleAnswerIntegrity(true)}
+                  onClick={() => handleAnswerWorkRule(true)}
                   className="min-h-[54px] px-4 py-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
                 >
                   <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -344,18 +343,17 @@ export const MiniGameArcade: React.FC<MiniGameArcadeProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleAnswerIntegrity(false)}
+                  onClick={() => handleAnswerWorkRule(false)}
                   className="min-h-[54px] px-4 py-3 rounded-xl border-2 border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-900 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
                 >
                   <XCircle className="w-5 h-5 text-rose-600" />
-                  <span>ห้ามทำ / เสี่ยงผิดระเบียบ</span>
+                  <span>ยังทำไม่ได้ / ไม่ถูกระเบียบ</span>
                 </button>
               </div>
             ) : null}
           </>
         )}
 
-        {/* Instant Explanation & Next Button */}
         {feedback && (
           <div
             className={`rounded-2xl border p-4 sm:p-5 space-y-3 ${

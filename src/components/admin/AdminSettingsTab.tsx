@@ -1,56 +1,87 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
-  KeyRound,
-  RotateCcw,
   Save,
   Settings2,
+  ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
+  clearAllCmsData,
   exportFullCmsBackupJson,
   importFullCmsBackupJson,
-  resetAllCmsToDefault,
 } from '../../services/dataService';
-import { AppSettings } from '../../types/sao';
+import {
+  AnnouncementItem,
+  AppSettings,
+  DocumentItem,
+  FaqItem,
+  MicroLearningVideo,
+  QueueEntry,
+  SystemGuide,
+  UnitInfo,
+} from '../../types/sao';
 
 interface AdminSettingsTabProps {
   settings: AppSettings;
-  onSaveSettings: (next: AppSettings) => void;
-  onDataReloaded: () => void;
+  adminEmail: string;
+  cmsData: {
+    units: UnitInfo[];
+    documents: DocumentItem[];
+    videos: MicroLearningVideo[];
+    guides: SystemGuide[];
+    faqs: FaqItem[];
+    announcements: AnnouncementItem[];
+    queue: QueueEntry[];
+  };
+  onSaveSettings: (next: AppSettings) => Promise<void> | void;
 }
 
 export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   settings,
+  adminEmail,
+  cmsData,
   onSaveSettings,
-  onDataReloaded,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
+  const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [importMsg, setImportMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    setDraft(settings);
+  }, [settings]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanedPin = /^\d{4}$/.test(draft.adminPin) ? draft.adminPin : settings.adminPin;
-    const next: AppSettings = {
-      ...draft,
-      adminPin: cleanedPin,
-      appName: draft.appName.trim() || 'SAO Friends',
-      organizationCredit:
-        draft.organizationCredit.trim() ||
-        'จัดทำโดย สำนักบริหารทรัพยากรบุคคล สำนักงานการตรวจเงินแผ่นดิน',
-    };
-    setDraft(next);
-    onSaveSettings(next);
-    setSavedMsg('บันทึกการตั้งค่าระบบและซิงก์ไปยังหน้าผู้ใช้งานเรียบร้อยแล้ว');
-    setTimeout(() => setSavedMsg(''), 3500);
+    setSaving(true);
+    try {
+      const next: AppSettings = {
+        ...draft,
+        appName: draft.appName.trim() || 'SAO Friends',
+        organizationCredit:
+          draft.organizationCredit.trim() ||
+          'จัดทำโดย สำนักบริหารทรัพยากรบุคคล สำนักงานการตรวจเงินแผ่นดิน',
+      };
+      setDraft(next);
+      await onSaveSettings(next);
+      setSavedMsg('บันทึกการตั้งค่าระบบลงฐานข้อมูลและซิงก์ไปยังทุกหน้าจอเรียบร้อยแล้ว');
+      setTimeout(() => setSavedMsg(''), 4000);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleExportJson = () => {
-    const json = exportFullCmsBackupJson();
+    const json = exportFullCmsBackupJson({
+      settings,
+      ...cmsData,
+    });
     const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -65,15 +96,32 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportMsg({ ok: true, text: 'กำลังนำเข้าข้อมูลสำรองขึ้นฐานข้อมูล...' });
     const text = await file.text();
-    const result = importFullCmsBackupJson(text);
+    const result = await importFullCmsBackupJson(text);
     if (result.ok) {
-      setImportMsg({ ok: true, text: 'นำเข้าข้อมูลสำรองสำเร็จ ระบบอัปเดตข้อมูลทั้งหมดแล้ว' });
-      onDataReloaded();
+      setImportMsg({
+        ok: true,
+        text: 'นำเข้าข้อมูลสำรองสำเร็จ ระบบบันทึกและอัปเดตทุกอุปกรณ์แล้ว',
+      });
     } else {
       setImportMsg({ ok: false, text: result.error || 'ไม่สามารถนำเข้าไฟล์ได้' });
     }
     e.target.value = '';
+  };
+
+  const handleClearAll = async () => {
+    setClearing(true);
+    try {
+      await clearAllCmsData();
+      setConfirmClear(false);
+      setImportMsg({
+        ok: true,
+        text: 'ล้างข้อมูลคิว หน่วยงาน เอกสาร วิดีโอ ประกาศ และสถิติทั้งหมดเรียบร้อยแล้ว',
+      });
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -168,13 +216,13 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
           </div>
         </section>
 
-        {/* Feature Toggles & Admin PIN Security */}
+        {/* Feature Toggles & Admin Security */}
         <section className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
           <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-            <KeyRound className="w-5 h-5 text-[#2878c2]" />
+            <ShieldCheck className="w-5 h-5 text-[#2878c2]" />
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                เปิด–ปิดฟีเจอร์ และความปลอดภัยรหัส PIN หลังบ้าน
+                เปิด–ปิดฟีเจอร์ และสิทธิ์ผู้ดูแลระบบ
               </h2>
             </div>
           </div>
@@ -192,7 +240,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               <div className="text-xs leading-relaxed">
                 <div className="font-semibold text-slate-900">เปิดใช้งานมินิเกมทดสอบความเข้าใจ</div>
                 <div className="text-slate-600 mt-0.5">
-                  แสดงมินิเกมคัดแยกแฟ้มและนักสืบความโปร่งใสบนหน้าผู้บรรจุใหม่
+                  แสดงมินิเกมคัดแยกแฟ้มและเช็กชัวร์สิทธิ–ระเบียบ สตง. บนหน้าผู้บรรจุใหม่
                 </div>
               </div>
             </label>
@@ -209,7 +257,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               <div className="text-xs leading-relaxed">
                 <div className="font-semibold text-slate-900">เปิดระบบส่งแจ้งเตือนข่าวประกาศบนมือถือ</div>
                 <div className="text-slate-600 mt-0.5">
-                  อนุญาตให้เด้งแถบเตือนและ Web Notification เมื่อ สบท. ประกาศข่าวใหม่
+                  อนุญาตให้เด้งแถบเตือนและ Web Notification ข้ามเครื่องเมื่อ สบท. ประกาศข่าวใหม่
                 </div>
               </div>
             </label>
@@ -231,23 +279,15 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               </div>
             </label>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-              <label className="block text-xs font-semibold text-slate-900 mb-1.5">
-                รหัส PIN 4 หลักสำหรับเข้าหน้า /admin
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                pattern="\d{4}"
-                value={draft.adminPin}
-                onChange={(e) =>
-                  setDraft({ ...draft, adminPin: e.target.value.replace(/\D/g, '').slice(0, 4) })
-                }
-                className="w-36 min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-base font-bold tracking-widest text-center"
-              />
-              <p className="text-[11px] text-slate-500 mt-1">
-                ระบุตัวเลข 4 หลัก (ค่าเริ่มต้นคือ 1234)
+            <div className="p-4 rounded-xl bg-[#eff6fc] border border-[#2878c2]/25 space-y-1">
+              <div className="text-xs font-semibold text-[#164675]">
+                สิทธิ์ผู้ดูแลระบบ (Google Sign-In RBAC)
+              </div>
+              <p className="text-xs text-slate-700">
+                เข้าสู่ระบบด้วยบัญชี: <strong className="font-mono">{adminEmail}</strong>
+              </p>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                ข้อมูลทั้งหมดจัดเก็บและซิงก์จริงผ่านฐานข้อมูล Cloud Firestore โดยอนุญาตการแก้ไขเฉพาะบัญชีเจ้าหน้าที่ สบท. ที่ได้รับสิทธิ์เท่านั้น
               </p>
             </div>
           </div>
@@ -255,10 +295,11 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
               type="submit"
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#2878c2] hover:bg-[#1f63a3] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+              disabled={saving}
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#2878c2] hover:bg-[#1f63a3] disabled:bg-slate-300 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
             >
               <Save className="w-4 h-4" />
-              <span>บันทึกการตั้งค่าทั้งหมด</span>
+              <span>{saving ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าทั้งหมด'}</span>
             </button>
             {savedMsg && (
               <span className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1.5">
@@ -270,14 +311,14 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
         </section>
       </form>
 
-      {/* Backup / Restore JSON & Reset */}
+      {/* Backup / Restore JSON & Clear All */}
       <section className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
             สำรองข้อมูล / นำเข้าข้อมูล CMS (JSON Backup & Restore)
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-            ส่งออกข้อมูลหน่วยงาน เอกสาร Google Drive วิดีโอ ข่าวประกาศ และการตั้งค่าทั้งหมดเก็บไว้เป็นไฟล์สำรอง หรือย้ายไปเปิดบนเครื่องอื่นได้ทันที
+            ส่งออกข้อมูลคิว หน่วยงาน เอกสาร Google Drive วิดีโอ ข่าวประกาศ และการตั้งค่าทั้งหมดเก็บไว้เป็นไฟล์สำรอง หรือนำเข้าข้อมูลกลับขึ้นฐานข้อมูลได้ทันที
           </p>
         </div>
 
@@ -309,11 +350,11 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
 
           <button
             type="button"
-            onClick={() => setConfirmReset(true)}
+            onClick={() => setConfirmClear(true)}
             className="min-h-[42px] px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-sm font-semibold text-rose-700 inline-flex items-center gap-2"
           >
-            <RotateCcw className="w-4 h-4" />
-            <span>รีเซ็ตเป็นค่าเริ่มต้น สตง.</span>
+            <Trash2 className="w-4 h-4" />
+            <span>ล้างข้อมูลทั้งหมดในฐานข้อมูล</span>
           </button>
         </div>
 
@@ -330,41 +371,39 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
         )}
       </section>
 
-      {confirmReset && (
+      {confirmClear && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setConfirmReset(false)}
+          onClick={() => !clearing && setConfirmClear(false)}
         >
           <div
             className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-slate-900">
-              ยืนยันการรีเซ็ตข้อมูลทั้งหมด?
+              ยืนยันการล้างข้อมูลทั้งหมด?
             </h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              ข้อมูลคิว หน่วยงาน เอกสาร วิดีโอ ข่าวประกาศ และการตั้งค่าทั้งหมดจะกลับไปเป็นข้อมูลตัวอย่างเริ่มต้นของ สตง.
+              ข้อมูลคิว หน่วยงาน เอกสาร วิดีโอ คู่มือ คำถามที่พบบ่อย ข่าวประกาศ และสถิติทั้งหมดในฐานข้อมูลจะถูกลบออกทั้งหมดเพื่อเริ่มต้นใหม่
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmReset(false)}
+                disabled={clearing}
+                onClick={() => setConfirmClear(false)}
                 className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-700"
               >
                 ยกเลิก
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  resetAllCmsToDefault();
-                  onDataReloaded();
-                  setConfirmReset(false);
-                }}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold"
+                disabled={clearing}
+                onClick={() => void handleClearAll()}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 disabled:bg-rose-300 text-white text-sm font-semibold"
               >
-                ยืนยันรีเซ็ต
+                {clearing ? 'กำลังล้างข้อมูล...' : 'ยืนยันล้างข้อมูล'}
               </button>
             </div>
           </div>

@@ -179,7 +179,16 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                   <h3 className="text-sm font-semibold text-slate-900 leading-snug">
                     {item.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                  {item.imageDataUrl && (
+                    <div className="mt-2.5 rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                      <img
+                        src={item.imageDataUrl}
+                        alt={item.title}
+                        className="w-full max-h-56 object-contain"
+                      />
+                    </div>
+                  )}
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
                     {item.body}
                   </p>
 

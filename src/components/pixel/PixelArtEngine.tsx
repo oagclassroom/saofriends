@@ -594,13 +594,6 @@ export const PixelBadgeArt: React.FC<{
       h.rect(11, 14, 2, 1, unlocked ? '#2878c2' : '#64748b');
       h.rect(11, 9, 2, 3, '#ffffff');
       h.rect(10, 10, 4, 1, '#ffffff');
-    } else if (badgeKey === 'stage4') {
-      // Golden Scales of Integrity
-      h.rect(11, 7, 2, 8, accent);
-      h.rect(8, 9, 8, 1, accent);
-      h.rect(7, 11, 3, 2, unlocked ? '#d97706' : '#64748b');
-      h.rect(14, 11, 3, 2, unlocked ? '#d97706' : '#64748b');
-      h.rect(9, 15, 6, 1, accent);
     } else if (badgeKey === 'media') {
       // Play triangle
       h.rect(10, 8, 1, 6, accent);
@@ -634,7 +627,7 @@ export const PixelBadgeArt: React.FC<{
 };
 
 /**
- * 120x44 Procedural Pixel-Art Chapter Illustration for Quest Stages 1-4
+ * 120x44 Procedural Pixel-Art Chapter Illustration for Quest Stages 1-3
  */
 export const PixelChapterBanner: React.FC<{ stageNumber: number }> = ({ stageNumber }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);

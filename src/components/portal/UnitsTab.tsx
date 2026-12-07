@@ -136,21 +136,29 @@ export const UnitsTab: React.FC<UnitsTabProps> = ({
 
       {/* Unit Cards Grid */}
       {filteredUnits.length === 0 ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center">
-          <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-3" />
+        <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center space-y-2">
+          <Building2 className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-sm font-medium text-slate-800">
-            ไม่พบหน่วยงานที่ตรงกับคำค้นหา "{searchQuery}"
+            {units.length === 0
+              ? 'ยังไม่มีข้อมูลหน่วยบรรจุในระบบ'
+              : `ไม่พบหน่วยงานที่ตรงกับคำค้นหา "${searchQuery}"`}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setStatusFilter('all');
-            }}
-            className="mt-3 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-[#2878c2] hover:bg-[#eff6fc]"
-          >
-            ล้างตัวกรองทั้งหมด
-          </button>
+          {units.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              เมื่อเจ้าหน้าที่ สบท. เพิ่มข้อมูลหน่วยงานและสถานะบ้านพักในระบบหลังบ้าน ข้อมูลจะแสดงที่นี่ทันที
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setStatusFilter('all');
+              }}
+              className="mt-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-[#2878c2] hover:bg-[#eff6fc]"
+            >
+              ล้างตัวกรองทั้งหมด
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

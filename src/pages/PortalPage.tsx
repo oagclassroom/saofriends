@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Award,
@@ -21,24 +21,26 @@ import { LearnTab } from '../components/portal/LearnTab';
 import { NotificationsDrawer } from '../components/portal/NotificationsDrawer';
 import { ProfileSetupModal } from '../components/portal/ProfileSetupModal';
 import { UnitsTab } from '../components/portal/UnitsTab';
+import { DEFAULT_APP_SETTINGS } from '../data/mockData';
 import {
   calculateProgressMetrics,
-  getAnnouncements,
-  getAppSettings,
-  getDocuments,
-  getFaqs,
+  ensureNotificationServiceWorker,
   getFontSizePreference,
   getLearningState,
   getMobileNotifOptIn,
-  getSystemGuides,
-  getUnits,
   getUserProfile,
-  getVideos,
   saveFontSizePreference,
   saveLearningState,
   saveMobileNotifOptIn,
   saveUserProfile,
-  subscribeToSync,
+  subscribeAnnouncements,
+  subscribeDocuments,
+  subscribeFaqs,
+  subscribeSettings,
+  subscribeSystemGuides,
+  subscribeUnits,
+  subscribeVideos,
+  triggerRealSystemNotification,
 } from '../services/dataService';
 import {
   AnnouncementItem,
@@ -87,15 +89,13 @@ function playSoftNotifyTone(): void {
  */
 export const PortalPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [settings, setSettings] = useState<AppSettings>(() => getAppSettings());
-  const [units, setUnits] = useState<UnitInfo[]>(() => getUnits());
-  const [documents, setDocuments] = useState<DocumentItem[]>(() => getDocuments());
-  const [videos, setVideos] = useState<MicroLearningVideo[]>(() => getVideos());
-  const [systemGuides, setSystemGuides] = useState<SystemGuide[]>(() => getSystemGuides());
-  const [faqs, setFaqs] = useState<FaqItem[]>(() => getFaqs());
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() =>
-    getAnnouncements()
-  );
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [units, setUnits] = useState<UnitInfo[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [videos, setVideos] = useState<MicroLearningVideo[]>([]);
+  const [systemGuides, setSystemGuides] = useState<SystemGuide[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
 
   const [profile, setProfile] = useState<UserProfile | null>(() => getUserProfile());
   const [learning, setLearning] = useState<UserLearningState>(() => getLearningState());
@@ -124,66 +124,103 @@ export const PortalPage: React.FC = () => {
 
   const deepLinkUnitParam = searchParams.get('unit');
 
+  const settingsRef = useRef<AppSettings>(settings);
+  settingsRef.current = settings;
+  const hasLoadedAnnouncementsRef = useRef(false);
+  const seenPushNonceRef = useRef<Map<string, number>>(new Map());
+
   const dispatchMobilePush = useCallback((item: AnnouncementItem) => {
     setLiveToast(item);
     playSoftNotifyTone();
 
-    if (
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted' &&
-      getMobileNotifOptIn()
-    ) {
-      try {
-        new Notification(`SAO Friends · ${item.title}`, {
-          body: item.body,
-          tag: item.id,
-        });
-      } catch {
-        // Fallback to in-app mobile banner toast already visible
-      }
+    if (getMobileNotifOptIn()) {
+      void triggerRealSystemNotification(
+        `${settingsRef.current.appName} · ${item.title}`,
+        item.body || 'มีประกาศใหม่จากสำนักบริหารทรัพยากรบุคคล สตง.',
+        `ann-${item.id}-${item.pushNonce}`
+      );
     }
   }, []);
 
-  // Subscribe to real-time CMS & Announcement updates from Admin
+  // Register Service Worker early for real mobile Web Notifications
   useEffect(() => {
-    return subscribeToSync((msg) => {
-      if (msg.type === 'UNITS_UPDATED') {
-        const freshUnits = getUnits();
-        setUnits(freshUnits);
-        setSelectedUnit((prev) =>
-          prev ? freshUnits.find((u) => u.id === prev.id) || null : null
-        );
-      } else if (msg.type === 'CMS_UPDATED') {
-        if (msg.payload.entity === 'documents') setDocuments(getDocuments());
-        if (msg.payload.entity === 'videos') setVideos(getVideos());
-        if (msg.payload.entity === 'guides') setSystemGuides(getSystemGuides());
-        if (msg.payload.entity === 'faqs') setFaqs(getFaqs());
-        if (msg.payload.entity === 'settings') setSettings(getAppSettings());
-      } else if (msg.type === 'ANNOUNCEMENTS_UPDATED') {
-        setAnnouncements(getAnnouncements());
-      } else if (msg.type === 'ANNOUNCEMENT_POSTED') {
-        setAnnouncements(getAnnouncements());
-        if (getAppSettings().enableMobileNotifications && msg.payload.announcement.notifyMobile) {
-          dispatchMobilePush(msg.payload.announcement);
+    void ensureNotificationServiceWorker();
+  }, []);
+
+  // Real-time Cloud Firestore Subscriptions (Live Cross-Device Sync)
+  useEffect(() => {
+    const unsubSettings = subscribeSettings(setSettings);
+    const unsubUnits = subscribeUnits((freshUnits) => {
+      setUnits(freshUnits);
+      setSelectedUnit((prev) =>
+        prev ? freshUnits.find((u) => u.id === prev.id) || null : null
+      );
+    });
+    const unsubDocs = subscribeDocuments(setDocuments);
+    const unsubVideos = subscribeVideos(setVideos);
+    const unsubGuides = subscribeSystemGuides(setSystemGuides);
+    const unsubFaqs = subscribeFaqs(setFaqs);
+
+    const unsubAnnouncements = subscribeAnnouncements((freshList) => {
+      setAnnouncements(freshList);
+
+      if (!hasLoadedAnnouncementsRef.current) {
+        const initialMap = new Map<string, number>();
+        freshList.forEach((a) => initialMap.set(a.id, a.pushNonce || 0));
+        seenPushNonceRef.current = initialMap;
+        hasLoadedAnnouncementsRef.current = true;
+        return;
+      }
+
+      // Detect newly created or re-pushed announcements across any device
+      const prevMap = seenPushNonceRef.current;
+      let triggeredItem: AnnouncementItem | null = null;
+      const nextMap = new Map<string, number>();
+
+      freshList.forEach((item) => {
+        const currentNonce = item.pushNonce || 0;
+        nextMap.set(item.id, currentNonce);
+        const prevNonce = prevMap.get(item.id);
+        const isNewWithNotify = prevNonce === undefined && item.notifyMobile;
+        const isRepushed =
+          prevNonce !== undefined && currentNonce > prevNonce && item.notifyMobile;
+
+        if (!triggeredItem && (isNewWithNotify || isRepushed)) {
+          triggeredItem = item;
         }
+      });
+
+      seenPushNonceRef.current = nextMap;
+
+      if (triggeredItem && settingsRef.current.enableMobileNotifications) {
+        dispatchMobilePush(triggeredItem);
       }
     });
+
+    return () => {
+      unsubSettings();
+      unsubUnits();
+      unsubDocs();
+      unsubVideos();
+      unsubGuides();
+      unsubFaqs();
+      unsubAnnouncements();
+    };
   }, [dispatchMobilePush]);
 
   // Deep Linking Support: /?unit=เชียงใหม่ -> auto-switch to Units tab & open unit detail
   useEffect(() => {
     if (!deepLinkUnitParam) return;
-    const query = deepLinkUnitParam.trim().toLowerCase();
-    if (!query) return;
+    const queryStr = deepLinkUnitParam.trim().toLowerCase();
+    if (!queryStr) return;
 
     const matched = units.find(
       (u) =>
-        u.name.toLowerCase().includes(query) ||
-        u.shortName.toLowerCase().includes(query) ||
-        u.province.toLowerCase().includes(query) ||
-        query.includes(u.shortName.toLowerCase()) ||
-        query.includes(u.province.toLowerCase())
+        u.name.toLowerCase().includes(queryStr) ||
+        u.shortName.toLowerCase().includes(queryStr) ||
+        u.province.toLowerCase().includes(queryStr) ||
+        queryStr.includes(u.shortName.toLowerCase()) ||
+        queryStr.includes(u.province.toLowerCase())
     );
 
     setActiveTab('units');
@@ -199,10 +236,19 @@ export const PortalPage: React.FC = () => {
       return;
     }
 
+    await ensureNotificationServiceWorker();
+
     if (typeof window !== 'undefined' && 'Notification' in window) {
       try {
         const result = await Notification.requestPermission();
         setBrowserPermission(result);
+        if (result === 'granted') {
+          await triggerRealSystemNotification(
+            `${settings.appName} พร้อมแจ้งเตือนแล้ว`,
+            'เมื่อเจ้าหน้าที่ สบท. สตง. เพิ่มประกาศใหม่ ระบบจะส่งแจ้งเตือนไปยังอุปกรณ์ของคุณทันที',
+            'sao-notif-ready'
+          );
+        }
       } catch {
         // Continue with in-app toast notifications
       }
@@ -231,106 +277,142 @@ export const PortalPage: React.FC = () => {
     batchCode: string;
     unitId: string;
   }) => {
-    const saved = saveUserProfile(data);
+    const saved = saveUserProfile(data, documents, videos);
     setProfile(saved);
     setShowProfileEdit(false);
   };
 
   const handleToggleDoc = (docId: string) => {
-    const next = saveLearningState((prev) => {
-      const exists = prev.checkedDocIds.includes(docId);
-      return {
-        ...prev,
-        checkedDocIds: exists
-          ? prev.checkedDocIds.filter((id) => id !== docId)
-          : [...prev.checkedDocIds, docId],
-      };
-    });
+    const next = saveLearningState(
+      (prev) => {
+        const exists = prev.checkedDocIds.includes(docId);
+        return {
+          ...prev,
+          checkedDocIds: exists
+            ? prev.checkedDocIds.filter((id) => id !== docId)
+            : [...prev.checkedDocIds, docId],
+        };
+      },
+      documents,
+      videos
+    );
     setLearning(next);
   };
 
   const handleToggleVideo = (videoId: string) => {
-    const next = saveLearningState((prev) => {
-      const exists = prev.watchedVideoIds.includes(videoId);
-      return {
-        ...prev,
-        watchedVideoIds: exists
-          ? prev.watchedVideoIds.filter((id) => id !== videoId)
-          : [...prev.watchedVideoIds, videoId],
-      };
-    });
+    const next = saveLearningState(
+      (prev) => {
+        const exists = prev.watchedVideoIds.includes(videoId);
+        return {
+          ...prev,
+          watchedVideoIds: exists
+            ? prev.watchedVideoIds.filter((id) => id !== videoId)
+            : [...prev.watchedVideoIds, videoId],
+        };
+      },
+      documents,
+      videos
+    );
     setLearning(next);
   };
 
   const handleCompleteStage = (stageId: string) => {
-    const next = saveLearningState((prev) => {
-      if (prev.completedStageIds.includes(stageId)) return prev;
-      return {
-        ...prev,
-        completedStageIds: [...prev.completedStageIds, stageId],
-      };
-    });
+    const next = saveLearningState(
+      (prev) => {
+        if (prev.completedStageIds.includes(stageId)) return prev;
+        return {
+          ...prev,
+          completedStageIds: [...prev.completedStageIds, stageId],
+        };
+      },
+      documents,
+      videos
+    );
     setLearning(next);
   };
 
   const handleCompleteMiniGame = (gameId: string) => {
-    const next = saveLearningState((prev) => {
-      if (prev.completedMiniGameIds.includes(gameId)) return prev;
-      return {
-        ...prev,
-        completedMiniGameIds: [...prev.completedMiniGameIds, gameId],
-      };
-    });
+    const next = saveLearningState(
+      (prev) => {
+        if (prev.completedMiniGameIds.includes(gameId)) return prev;
+        return {
+          ...prev,
+          completedMiniGameIds: [...prev.completedMiniGameIds, gameId],
+        };
+      },
+      documents,
+      videos
+    );
     setLearning(next);
   };
 
   const handleMarkAnnouncementRead = (id: string) => {
-    const next = saveLearningState((prev) => {
-      if (prev.readAnnouncementIds.includes(id)) return prev;
-      return {
-        ...prev,
-        readAnnouncementIds: [...prev.readAnnouncementIds, id],
-      };
-    });
+    const next = saveLearningState(
+      (prev) => {
+        if (prev.readAnnouncementIds.includes(id)) return prev;
+        return {
+          ...prev,
+          readAnnouncementIds: [...prev.readAnnouncementIds, id],
+        };
+      },
+      documents,
+      videos
+    );
     setLearning(next);
   };
 
   const handleMarkAllAnnouncementsRead = () => {
     const allIds = announcements.map((a) => a.id);
-    const next = saveLearningState((prev) => ({
-      ...prev,
-      readAnnouncementIds: Array.from(new Set([...prev.readAnnouncementIds, ...allIds])),
-    }));
+    const next = saveLearningState(
+      (prev) => ({
+        ...prev,
+        readAnnouncementIds: Array.from(new Set([...prev.readAnnouncementIds, ...allIds])),
+      }),
+      documents,
+      videos
+    );
     setLearning(next);
   };
 
   const handleSavePreTest = (score: number, total: number) => {
     setLearning(
-      saveLearningState((prev) => ({
-        ...prev,
-        preTestScore: score,
-        preTestTotal: total,
-      }))
+      saveLearningState(
+        (prev) => ({
+          ...prev,
+          preTestScore: score,
+          preTestTotal: total,
+        }),
+        documents,
+        videos
+      )
     );
   };
 
   const handleSavePostTest = (score: number, total: number) => {
     setLearning(
-      saveLearningState((prev) => ({
-        ...prev,
-        postTestScore: score,
-        postTestTotal: total,
-      }))
+      saveLearningState(
+        (prev) => ({
+          ...prev,
+          postTestScore: score,
+          postTestTotal: total,
+        }),
+        documents,
+        videos
+      )
     );
   };
 
   const handleSaveSatisfaction = (rating: number, comment: string) => {
     setLearning(
-      saveLearningState((prev) => ({
-        ...prev,
-        satisfactionRating: rating,
-        satisfactionComment: comment,
-      }))
+      saveLearningState(
+        (prev) => ({
+          ...prev,
+          satisfactionRating: rating,
+          satisfactionComment: comment,
+        }),
+        documents,
+        videos
+      )
     );
   };
 
@@ -490,13 +572,21 @@ export const PortalPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Live Push Notification Toast Banner when Admin posts an urgent announcement */}
+      {/* Live Push Notification Toast Banner when Admin posts/pushes an announcement */}
       {liveToast && (
         <div className="fixed top-16 left-4 right-4 z-50 max-w-lg mx-auto">
           <div className="rounded-2xl bg-[#164675] text-white shadow-xl border border-white/15 p-4 flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-400 text-[#0c2640] flex items-center justify-center shrink-0 mt-0.5">
-              <Megaphone className="w-5 h-5" />
-            </div>
+            {liveToast.imageDataUrl ? (
+              <img
+                src={liveToast.imageDataUrl}
+                alt={liveToast.title}
+                className="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/20"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-xl bg-amber-400 text-[#0c2640] flex items-center justify-center shrink-0 mt-0.5">
+                <Megaphone className="w-5 h-5" />
+              </div>
+            )}
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-amber-300">
                 แจ้งเตือนประกาศใหม่จาก สบท. สตง.
@@ -504,7 +594,9 @@ export const PortalPage: React.FC = () => {
               <div className="text-sm font-semibold leading-snug mt-0.5">
                 {liveToast.title}
               </div>
-              <p className="text-xs text-white/85 mt-1 line-clamp-2">{liveToast.body}</p>
+              {liveToast.body && (
+                <p className="text-xs text-white/85 mt-1 line-clamp-2">{liveToast.body}</p>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -619,7 +711,7 @@ export const PortalPage: React.FC = () => {
             profile={profile}
             settings={settings}
             assignedUnit={assignedUnit}
-            latestAnnouncement={announcements[0]}
+            announcements={announcements}
             metrics={metrics}
             onNavigateTab={(tab, sub) => {
               setActiveTab(tab);

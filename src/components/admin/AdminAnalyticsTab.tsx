@@ -7,7 +7,7 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { QUEST_STAGES } from '../../data/mockData';
+import { PRE_POST_TEST_QUESTIONS, QUEST_STAGES } from '../../data/mockData';
 import { computeMeanAndSd, exportAnalyticsToCsv } from '../../services/dataService';
 import { AnalyticsRecord } from '../../types/sao';
 
@@ -37,7 +37,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records })
     const gainStat = computeMeanAndSd(gains);
     const satStat = computeMeanAndSd(satRatings);
 
-    const maxQuestions = records[0]?.totalQuestions || 6;
+    const maxQuestions = records[0]?.totalQuestions || PRE_POST_TEST_QUESTIONS.length;
 
     const computeGroup = (label: string, subset: AnalyticsRecord[]) => {
       const preSub = subset
@@ -114,7 +114,7 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records })
   }, [records]);
 
   const handleExportCsv = () => {
-    const csvContent = exportAnalyticsToCsv();
+    const csvContent = exportAnalyticsToCsv(records);
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -179,13 +179,15 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records })
 
         <div className="rounded-2xl bg-white border border-slate-200 p-5">
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>อัตราผ่านภารกิจ 4 ด่านเฉลี่ย</span>
+            <span>อัตราผ่านภารกิจ {QUEST_STAGES.length} ด่านเฉลี่ย</span>
             <Award className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-3xl font-bold text-slate-900 mt-2 tabular-nums">
             {stats.avgStagePassPct}%
           </div>
-          <div className="text-xs text-slate-500 mt-1">เฉลี่ยรวมทั้ง 4 ด่านปฐมนิเทศ</div>
+          <div className="text-xs text-slate-500 mt-1">
+            เฉลี่ยรวมทั้ง {QUEST_STAGES.length} ด่านปฐมนิเทศ
+          </div>
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200 p-5">
@@ -345,33 +347,41 @@ export const AdminAnalyticsTab: React.FC<AdminAnalyticsTabProps> = ({ records })
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-              {records.slice(0, 10).map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50/60">
-                  <td className="py-3 px-4 font-mono font-medium text-slate-800">
-                    {r.anonymousId}
-                  </td>
-                  <td className="py-3 px-4 text-slate-700">
-                    {r.personnelType === 'civil_servant'
-                      ? 'ข้าราชการบรรจุใหม่'
-                      : 'ลูกจ้างใหม่'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
-                    {r.preTestScore !== null ? `${r.preTestScore}/${r.totalQuestions}` : '—'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#194f82]">
-                    {r.postTestScore !== null ? `${r.postTestScore}/${r.totalQuestions}` : '—'}
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                    {r.completedStageIds.length}/4
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                    {r.docsCompletionPct}%
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700 font-semibold">
-                    {r.satisfactionRating !== null ? `${r.satisfactionRating} ★` : '—'}
+              {records.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 px-4 text-center text-sm text-slate-500">
+                    ยังไม่มีข้อมูลสถิติการเรียนรู้ เมื่อผู้บรรจุใหม่เริ่มทำแบบทดสอบหรือภารกิจ ข้อมูลแบบไม่ระบุตัวตนจะบันทึกที่นี่อัตโนมัติ
                   </td>
                 </tr>
-              ))}
+              ) : (
+                records.slice(0, 20).map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/60">
+                    <td className="py-3 px-4 font-mono font-medium text-slate-800">
+                      {r.anonymousId}
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">
+                      {r.personnelType === 'civil_servant'
+                        ? 'ข้าราชการบรรจุใหม่'
+                        : 'ลูกจ้างใหม่'}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
+                      {r.preTestScore !== null ? `${r.preTestScore}/${r.totalQuestions}` : '—'}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#194f82]">
+                      {r.postTestScore !== null ? `${r.postTestScore}/${r.totalQuestions}` : '—'}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                      {r.completedStageIds.length}/{QUEST_STAGES.length}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                      {r.docsCompletionPct}%
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700 font-semibold">
+                      {r.satisfactionRating !== null ? `${r.satisfactionRating} ★` : '—'}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

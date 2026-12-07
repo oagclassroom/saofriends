@@ -132,7 +132,22 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
 
       {/* Checklist Rows */}
       <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-        {filteredDocs.map((doc) => {
+        {filteredDocs.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <FileText className="w-8 h-8 text-slate-300 mx-auto" />
+            <p className="text-sm font-medium text-slate-800">
+              {relevantDocs.length === 0
+                ? 'ยังไม่มีรายการเอกสารรายงานตัวในระบบ'
+                : `ไม่พบรายการเอกสารในหมวด "${categoryFilter}"`}
+            </p>
+            <p className="text-xs text-slate-500">
+              {relevantDocs.length === 0
+                ? 'เมื่อเจ้าหน้าที่ สบท. เพิ่มรายการเอกสารและไฟล์แนบในระบบหลังบ้าน รายการจะแสดงที่นี่ทันที'
+                : 'ลองเลือกหมวดหมู่อื่น หรือเลือก “ทั้งหมด” เพื่อดูรายการทั้งหมด'}
+            </p>
+          </div>
+        ) : (
+          filteredDocs.map((doc) => {
           const isChecked = checkedDocIds.includes(doc.id);
           const driveLink = parseGoogleDriveLink(doc.driveUrl);
 
@@ -219,7 +234,8 @@ export const ChecklistTab: React.FC<ChecklistTabProps> = ({
               </button>
             </div>
           );
-        })}
+          })
+        )}
       </div>
 
       {/* Document Preparation Detail Modal */}

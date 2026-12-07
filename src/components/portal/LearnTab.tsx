@@ -146,7 +146,7 @@ export const LearnTab: React.FC<LearnTabProps> = ({
       : null;
 
   const subTabs = [
-    { id: 'quest' as const, label: 'ภารกิจ 4 ด่าน', icon: Award },
+    { id: 'quest' as const, label: `ภารกิจ ${QUEST_STAGES.length} ด่าน`, icon: Award },
     ...(enableMiniGames
       ? [{ id: 'minigame' as const, label: 'มินิเกมทบทวน', icon: Gamepad2 }]
       : []),
@@ -194,7 +194,7 @@ export const LearnTab: React.FC<LearnTabProps> = ({
             character="tonkla"
             speakerName="น้องต้นกล้า (ข้าราชการบรรจุใหม่)"
             speakerRole="เพื่อนร่วมรุ่น สตง."
-            message="เริ่มจากทำ Pre-test สั้นๆ 6 ข้อ แล้วค่อยไปลุยภารกิจจำลองเหตุการณ์ 4 บทด้วยกันครับ เนื้อหาอ่านง่าย นำไปใช้ได้จริงตั้งแต่วันแรกที่เริ่มงานเลย!"
+            message={`เริ่มจากทำ Pre-test สั้นๆ ${PRE_POST_TEST_QUESTIONS.length} ข้อ แล้วค่อยไปลุยภารกิจจำลองเหตุการณ์ ${QUEST_STAGES.length} บทด้วยกันครับ เนื้อหาอ่านง่าย นำไปใช้ได้จริงตั้งแต่วันแรกที่เริ่มงานเลย!`}
           />
 
           {/* Pre-test & Post-test Card */}
@@ -292,11 +292,11 @@ export const LearnTab: React.FC<LearnTabProps> = ({
             </div>
           </section>
 
-          {/* 4 Interactive Quest Stages with Procedural Pixel Art Chapter Illustrations */}
+          {/* Interactive Quest Stages with Procedural Pixel Art Chapter Illustrations */}
           <section className="space-y-3">
             <div className="flex items-baseline justify-between">
               <h3 className="text-lg font-semibold text-slate-900">
-                ด่านภารกิจปฐมนิเทศ 4 บท (Story Quests)
+                ด่านภารกิจปฐมนิเทศ {QUEST_STAGES.length} บท (Story Quests)
               </h3>
               <span className="text-xs text-slate-500 tabular-nums">
                 ผ่านแล้ว {learning.completedStageIds.length}/{QUEST_STAGES.length} บท
@@ -552,7 +552,12 @@ export const LearnTab: React.FC<LearnTabProps> = ({
             </div>
 
             <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">
-              {systemGuides.map((guide) => {
+              {systemGuides.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  ยังไม่มีคู่มือการใช้งานระบบสารสนเทศในระบบ
+                </div>
+              ) : (
+                systemGuides.map((guide) => {
                 const isOpen = openGuideId === guide.id;
                 return (
                   <div key={guide.id}>
@@ -610,7 +615,8 @@ export const LearnTab: React.FC<LearnTabProps> = ({
                     )}
                   </div>
                 );
-              })}
+                })
+              )}
             </div>
           </section>
         </div>
@@ -643,7 +649,9 @@ export const LearnTab: React.FC<LearnTabProps> = ({
           <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100 overflow-hidden">
             {filteredFaqs.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
-                ไม่พบคำถามที่ตรงกับคำค้นหา "{faqQuery}"
+                {faqs.length === 0
+                  ? 'ยังไม่มีรายการคำถามที่พบบ่อยในระบบ'
+                  : `ไม่พบคำถามที่ตรงกับคำค้นหา "${faqQuery}"`}
               </div>
             ) : (
               filteredFaqs.map((faq) => {

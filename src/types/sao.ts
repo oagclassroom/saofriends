@@ -61,6 +61,7 @@ export interface QueueEntry {
   status: QueueStatus;
   calledAt?: string;
   recallCount: number;
+  orderIndex: number;
 }
 
 export interface QuizQuestion {
@@ -138,7 +139,10 @@ export interface AnnouncementItem {
   body: string;
   priority: AnnouncementPriority;
   notifyMobile: boolean;
+  showImageOnHome: boolean;
+  imageDataUrl?: string;
   linkUrl?: string;
+  pushNonce: number;
   createdAt: string;
 }
 
@@ -148,7 +152,6 @@ export interface AppSettings {
   welcomeSubtitle: string;
   organizationCredit: string;
   defaultBatchCode: string;
-  adminPin: string;
   enableMiniGames: boolean;
   enableMobileNotifications: boolean;
   enableTvSoundByDefault: boolean;
@@ -163,7 +166,7 @@ export interface MiniGameDocCard {
   explanation: string;
 }
 
-export interface MiniGameIntegrityCard {
+export interface MiniGameWorkRuleCard {
   id: string;
   situation: string;
   isAllowed: boolean;
@@ -192,7 +195,7 @@ export interface BadgeDefinition {
   description: string;
   criteria: string;
   xpBonus: number;
-  pixelArtKey: 'docs' | 'stage1' | 'stage2' | 'stage3' | 'stage4' | 'media' | 'minigame' | 'graduate';
+  pixelArtKey: 'docs' | 'stage1' | 'stage2' | 'stage3' | 'media' | 'minigame' | 'graduate';
 }
 
 export interface AnalyticsRecord {
@@ -209,11 +212,3 @@ export interface AnalyticsRecord {
   satisfactionRating: number | null;
   updatedAt: string;
 }
-
-export type SyncMessage =
-  | { type: 'QUEUE_UPDATED'; payload: { recalledQueueId?: string; calledQueueId?: string } }
-  | { type: 'UNITS_UPDATED' }
-  | { type: 'ANALYTICS_UPDATED' }
-  | { type: 'CMS_UPDATED'; payload: { entity: 'documents' | 'videos' | 'guides' | 'faqs' | 'settings' } }
-  | { type: 'ANNOUNCEMENT_POSTED'; payload: { announcement: AnnouncementItem } }
-  | { type: 'ANNOUNCEMENTS_UPDATED' };

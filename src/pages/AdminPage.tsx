@@ -1,16 +1,20 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 import {
+  AlertTriangle,
   BarChart3,
   Building2,
-  Delete,
+  CheckCircle2,
   ExternalLink,
   FileText,
-  KeyRound,
+  LogIn,
   LogOut,
   Megaphone,
   Monitor,
   PlayCircle,
   Settings2,
+  ShieldAlert,
   Users,
 } from 'lucide-react';
 import { AdminAnalyticsTab } from '../components/admin/AdminAnalyticsTab';
@@ -21,6 +25,7 @@ import { AdminQueueTab } from '../components/admin/AdminQueueTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { AdminUnitsTab } from '../components/admin/AdminUnitsTab';
 import { PixelCharacter } from '../components/pixel/PixelArtEngine';
+import { DEFAULT_APP_SETTINGS } from '../data/mockData';
 import {
   addQueueEntry,
   callNextQueue,
@@ -28,22 +33,22 @@ import {
   deleteAnnouncement,
   deleteDocument,
   deleteFaq,
+  deleteQueueEntry,
   deleteSystemGuide,
   deleteUnit,
   deleteVideo,
-  getAnalyticsRecords,
-  getAnnouncements,
-  getAppSettings,
-  getDocuments,
-  getFaqs,
-  getQueueList,
-  getSystemGuides,
-  getUnits,
-  getVideos,
   recallQueue,
   resendAnnouncementPush,
   saveAppSettings,
-  subscribeToSync,
+  subscribeAnalytics,
+  subscribeAnnouncements,
+  subscribeDocuments,
+  subscribeFaqs,
+  subscribeQueue,
+  subscribeSettings,
+  subscribeSystemGuides,
+  subscribeUnits,
+  subscribeVideos,
   updateQueueStatus,
   updateQueueUnit,
   upsertAnnouncement,
@@ -53,6 +58,7 @@ import {
   upsertUnit,
   upsertVideo,
 } from '../services/dataService';
+import { auth, BOOTSTRAP_ADMIN_EMAIL, db, googleProvider } from '../services/firebase';
 import {
   AnalyticsRecord,
   AnnouncementItem,
@@ -76,120 +82,137 @@ type AdminTabId =
   | 'analytics'
   | 'settings';
 
-const SESSION_AUTH_KEY = 'sao_friends_admin_auth_v1';
-
 export const AdminPage: React.FC = () => {
-  const [settings, setSettings] = useState<AppSettings>(() => getAppSettings());
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
-    () => sessionStorage.getItem(SESSION_AUTH_KEY) === 'true'
-  );
-  const [pinInput, setPinInput] = useState<string>('');
-  const [pinError, setPinError] = useState<string>('');
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdminAuthorized, setIsAdminAuthorized] = useState(false);
+  const [checkingRole, setCheckingRole] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('queue');
-  const [queue, setQueue] = useState<QueueEntry[]>(() => getQueueList());
-  const [units, setUnits] = useState<UnitInfo[]>(() => getUnits());
-  const [documents, setDocuments] = useState<DocumentItem[]>(() => getDocuments());
-  const [videos, setVideos] = useState<MicroLearningVideo[]>(() => getVideos());
-  const [guides, setGuides] = useState<SystemGuide[]>(() => getSystemGuides());
-  const [faqs, setFaqs] = useState<FaqItem[]>(() => getFaqs());
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(() =>
-    getAnnouncements()
-  );
-  const [analytics, setAnalytics] = useState<AnalyticsRecord[]>(() =>
-    getAnalyticsRecords()
-  );
+  const [queue, setQueue] = useState<QueueEntry[]>([]);
+  const [units, setUnits] = useState<UnitInfo[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [videos, setVideos] = useState<MicroLearningVideo[]>([]);
+  const [guides, setGuides] = useState<SystemGuide[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsRecord[]>([]);
+  const [statusBanner, setStatusBanner] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
-  const reloadAllData = useCallback(() => {
-    setSettings(getAppSettings());
-    setQueue(getQueueList());
-    setUnits(getUnits());
-    setDocuments(getDocuments());
-    setVideos(getVideos());
-    setGuides(getSystemGuides());
-    setFaqs(getFaqs());
-    setAnnouncements(getAnnouncements());
-    setAnalytics(getAnalyticsRecords());
+  const showToast = (type: 'ok' | 'err', text: string) => {
+    setStatusBanner({ type, text });
+    window.setTimeout(() => {
+      setStatusBanner((prev) => (prev?.text === text ? null : prev));
+    }, 4000);
+  };
+
+  // Load app name/settings for login header
+  useEffect(() => {
+    return subscribeSettings(setSettings);
   }, []);
 
+  // Firebase Authentication + RBAC Verification
   useEffect(() => {
-    return subscribeToSync((msg) => {
-      if (msg.type === 'QUEUE_UPDATED') setQueue(getQueueList());
-      else if (msg.type === 'UNITS_UPDATED') setUnits(getUnits());
-      else if (msg.type === 'ANALYTICS_UPDATED') setAnalytics(getAnalyticsRecords());
-      else if (msg.type === 'ANNOUNCEMENTS_UPDATED' || msg.type === 'ANNOUNCEMENT_POSTED') {
-        setAnnouncements(getAnnouncements());
-      } else if (msg.type === 'CMS_UPDATED') {
-        if (msg.payload.entity === 'documents') setDocuments(getDocuments());
-        if (msg.payload.entity === 'videos') setVideos(getVideos());
-        if (msg.payload.entity === 'guides') setGuides(getSystemGuides());
-        if (msg.payload.entity === 'faqs') setFaqs(getFaqs());
-        if (msg.payload.entity === 'settings') setSettings(getAppSettings());
+    return onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      setAuthError('');
+      if (!user) {
+        setIsAdminAuthorized(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setCheckingRole(true);
+      try {
+        const isBootstrapAdmin =
+          Boolean(user.email) &&
+          user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
+          user.emailVerified;
+
+        if (isBootstrapAdmin) {
+          setIsAdminAuthorized(true);
+        } else {
+          const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+          setIsAdminAuthorized(adminDoc.exists() && adminDoc.data()?.role === 'admin');
+        }
+      } catch {
+        setIsAdminAuthorized(false);
+      } finally {
+        setCheckingRole(false);
+        setAuthReady(true);
       }
     });
   }, []);
 
-  const verifyPin = useCallback(
-    (candidate: string) => {
-      const expected = settings.adminPin || '1234';
-      if (candidate === expected) {
-        sessionStorage.setItem(SESSION_AUTH_KEY, 'true');
-        setIsAuthenticated(true);
-        setPinError('');
-        setPinInput('');
-      } else {
-        setPinError('รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-        setPinInput('');
-      }
-    },
-    [settings.adminPin]
-  );
+  // Subscribe to all live Cloud Firestore collections once verified as Admin
+  useEffect(() => {
+    if (!isAdminAuthorized) return;
+    const unsubs = [
+      subscribeQueue(setQueue),
+      subscribeUnits(setUnits),
+      subscribeDocuments(setDocuments),
+      subscribeVideos(setVideos),
+      subscribeSystemGuides(setGuides),
+      subscribeFaqs(setFaqs),
+      subscribeAnnouncements(setAnnouncements),
+      subscribeAnalytics(setAnalytics),
+    ];
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [isAdminAuthorized]);
 
-  const handleDigitClick = (digit: string) => {
-    if (pinInput.length >= 4) return;
-    const next = pinInput + digit;
-    setPinInput(next);
-    setPinError('');
-    if (next.length === 4) {
-      verifyPin(next);
+  const handleGoogleSignIn = async () => {
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user') return;
+      setAuthError(
+        'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาอนุญาตป๊อปอัปเบราว์เซอร์แล้วลองใหม่อีกครั้ง'
+      );
     }
   };
 
-  const handleBackspace = () => {
-    setPinInput((prev) => prev.slice(0, -1));
-    setPinError('');
+  const handleLogout = async () => {
+    await signOut(auth);
+    setIsAdminAuthorized(false);
   };
 
-  useEffect(() => {
-    if (isAuthenticated) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key >= '0' && e.key <= '9') {
-        setPinInput((prev) => {
-          if (prev.length >= 4) return prev;
-          const next = prev + e.key;
-          if (next.length === 4) {
-            setTimeout(() => verifyPin(next), 60);
-          }
-          return next;
-        });
-        setPinError('');
-      } else if (e.key === 'Backspace') {
-        setPinInput((prev) => prev.slice(0, -1));
-        setPinError('');
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAuthenticated, verifyPin]);
-
-  const handleLogout = () => {
-    sessionStorage.removeItem(SESSION_AUTH_KEY);
-    setIsAuthenticated(false);
-    setPinInput('');
+  const runMutation = async (fn: () => Promise<void>, successText?: string) => {
+    try {
+      await fn();
+      if (successText) showToast('ok', successText);
+    } catch {
+      showToast(
+        'err',
+        'บันทึกข้อมูลไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตหรือสิทธิ์ผู้ดูแลระบบ'
+      );
+    }
   };
 
-  // --- PIN LOGIN SCREEN ---
-  if (!isAuthenticated) {
+  // --- LOADING AUTH STATE ---
+  if (!authReady || checkingRole) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
+        <div className="rounded-2xl bg-white border border-slate-200 px-8 py-6 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#eff6fc] flex items-center justify-center mx-auto">
+            <PixelCharacter character="praewa" size={40} label="น้องแพร" />
+          </div>
+          <p className="text-sm font-medium text-slate-700">กำลังตรวจสอบสิทธิ์ผู้ดูแลระบบ...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- GOOGLE SIGN-IN SCREEN ---
+  if (!authUser) {
     return (
       <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
         <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
@@ -199,82 +222,66 @@ export const AdminPage: React.FC = () => {
             </div>
             <h1 className="text-lg font-semibold">ระบบหลังบ้านเจ้าหน้าที่ สบท.</h1>
             <p className="text-xs text-white/80 mt-1">
-              {settings.appName} Admin Console · สตง.
+              {settings.appName} Cloud CMS · สตง.
             </p>
           </div>
 
-          <div className="p-6 space-y-6">
-            <div className="text-center">
-              <p className="text-sm font-medium text-slate-700 mb-3 flex items-center justify-center gap-1.5">
-                <KeyRound className="w-4 h-4 text-[#2878c2]" />
-                <span>กรอกรหัส PIN 4 หลักเพื่อเข้าสู่ระบบ</span>
+          <div className="p-6 space-y-5 text-center">
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium text-slate-800">
+                เข้าสู่ระบบด้วยบัญชี Google ผู้ดูแลระบบ
               </p>
-              <div className="flex items-center justify-center gap-3">
-                {[0, 1, 2, 3].map((idx) => {
-                  const filled = idx < pinInput.length;
-                  return (
-                    <div
-                      key={idx}
-                      className={`w-12 h-12 rounded-xl border-2 flex items-center justify-center font-mono text-xl font-bold transition-colors ${
-                        filled
-                          ? 'border-[#2878c2] bg-[#eff6fc] text-[#164675]'
-                          : 'border-slate-200 bg-slate-50 text-slate-300'
-                      }`}
-                    >
-                      {filled ? '•' : ''}
-                    </div>
-                  );
-                })}
+              <p className="text-xs text-slate-500 leading-relaxed">
+                เพื่อความปลอดภัยของฐานข้อมูลกลางและการควบคุมหน้าจอทีวี (/tv) กรุณายืนยันตัวตนเจ้าหน้าที่ สบท. สตง.
+              </p>
+            </div>
+
+            {authError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-800">
+                {authError}
               </div>
+            )}
 
-              {pinError ? (
-                <p className="text-xs font-medium text-rose-600 mt-3">{pinError}</p>
-              ) : (
-                <p className="text-xs text-slate-400 mt-3">
-                  รหัสผ่านเริ่มต้น:{' '}
-                  <span className="font-mono font-semibold text-slate-600">1234</span>
-                </p>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => void handleGoogleSignIn()}
+              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#2878c2] hover:bg-[#1f63a3] text-white text-sm font-semibold inline-flex items-center justify-center gap-2.5 transition-colors shadow-xs"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>เข้าสู่ระบบด้วย Google</span>
+            </button>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                <button
-                  key={digit}
-                  type="button"
-                  onClick={() => handleDigitClick(digit)}
-                  className="min-h-[52px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:bg-[#eff6fc] font-mono text-lg font-semibold text-slate-800 transition-colors"
-                >
-                  {digit}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setPinInput('');
-                  setPinError('');
-                }}
-                className="min-h-[52px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-600"
-              >
-                ล้างค่า
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDigitClick('0')}
-                className="min-h-[52px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:bg-[#eff6fc] font-mono text-lg font-semibold text-slate-800 transition-colors"
-              >
-                0
-              </button>
-              <button
-                type="button"
-                onClick={handleBackspace}
-                aria-label="ลบตัวเลข"
-                className="min-h-[52px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-600"
-              >
-                <Delete className="w-5 h-5" />
-              </button>
-            </div>
+            <p className="text-[11px] text-slate-400">
+              สิทธิ์ผู้ดูแลหลัก: <span className="font-mono">{BOOTSTRAP_ADMIN_EMAIL}</span>
+            </p>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- UNAUTHORIZED ACCOUNT SCREEN ---
+  if (!isAdminAuthorized) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-sm p-6 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg font-semibold text-slate-900">บัญชีนี้ไม่มีสิทธิ์ผู้ดูแลระบบ</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            บัญชี <strong className="font-mono text-slate-900">{authUser.email}</strong>{' '}
+            ไม่ได้รับสิทธิ์เข้าถึงระบบหลังบ้าน สบท. สตง. กรุณาเข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่ที่ได้รับอนุญาต (
+            <span className="font-mono">{BOOTSTRAP_ADMIN_EMAIL}</span>)
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>ออกจากระบบและสลับบัญชี Google</span>
+          </button>
         </div>
       </div>
     );
@@ -286,8 +293,8 @@ export const AdminPage: React.FC = () => {
     label: string;
     icon: React.FC<{ className?: string }>;
   }[] = [
-    { id: 'queue', label: 'จัดการคิวรายงานตัว', icon: Users },
-    { id: 'announcements', label: 'ข่าวประกาศ & แจ้งเตือน', icon: Megaphone },
+    { id: 'queue', label: 'จัดการคิวรายงานตัว & ทีวี', icon: Users },
+    { id: 'announcements', label: 'ประกาศ รูปหน้าแรก & แจ้งเตือน', icon: Megaphone },
     { id: 'documents', label: 'เอกสาร & Google Drive', icon: FileText },
     { id: 'content', label: 'วิดีโอ คู่มือ & FAQ', icon: PlayCircle },
     { id: 'units', label: 'หน่วยงานและบ้านพัก', icon: Building2 },
@@ -345,6 +352,10 @@ export const AdminPage: React.FC = () => {
         </div>
 
         <div className="hidden lg:block p-4 border-t border-slate-100 space-y-2">
+          <div className="px-2 pb-1 text-[11px] text-slate-500 truncate">
+            ผู้ดูแล: <span className="font-mono text-slate-700">{authUser.email}</span>
+          </div>
+
           <a
             href="/tv"
             target="_blank"
@@ -360,7 +371,7 @@ export const AdminPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             className="w-full min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-700 flex items-center gap-2 transition-colors"
           >
             <LogOut className="w-4 h-4" />
@@ -374,7 +385,7 @@ export const AdminPage: React.FC = () => {
         <header className="h-16 bg-white border-b border-slate-200 px-5 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="min-w-0">
             <div className="text-xs text-slate-400">
-              {settings.appName} / หลังบ้าน สบท. สตง.
+              {settings.appName} / หลังบ้าน สบท. สตง. (Cloud Real-Time)
             </div>
             <h1 className="text-base sm:text-lg font-semibold text-slate-900 truncate">
               {activeTitle}
@@ -404,7 +415,7 @@ export const AdminPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:text-rose-700"
               aria-label="ออกจากระบบ"
             >
@@ -413,26 +424,52 @@ export const AdminPage: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 p-5 sm:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-5 sm:p-8 max-w-7xl w-full mx-auto space-y-5">
+          {statusBanner && (
+            <div
+              className={`rounded-xl px-4 py-3 text-sm flex items-center gap-2.5 border ${
+                statusBanner.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {statusBanner.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{statusBanner.text}</span>
+            </div>
+          )}
+
           {activeTab === 'queue' && (
             <AdminQueueTab
               queue={queue}
               units={units}
-              onCallNext={() => setQueue(callNextQueue())}
-              onCallSpecific={(id) => setQueue(callSpecificQueue(id))}
-              onRecall={(id) => setQueue(recallQueue(id))}
+              defaultBatchCode={settings.defaultBatchCode}
+              onCallNext={() => runMutation(() => callNextQueue(queue))}
+              onCallSpecific={(id) => runMutation(() => callSpecificQueue(id, queue))}
+              onRecall={(id) => runMutation(() => recallQueue(id, queue))}
               onUpdateStatus={(id: string, status: QueueStatus) =>
-                setQueue(updateQueueStatus(id, status))
+                runMutation(() => updateQueueStatus(id, status, queue))
               }
               onUpdateUnit={(id: string, unitId: string) =>
-                setQueue(updateQueueUnit(id, unitId))
+                runMutation(() => updateQueueUnit(id, unitId, queue))
+              }
+              onDeleteQueue={(id: string) =>
+                runMutation(() => deleteQueueEntry(id), 'ลบคิวรายงานตัวเรียบร้อยแล้ว')
               }
               onAddQueue={(entry: {
                 fullName: string;
                 personnelType: PersonnelType;
                 batchCode: string;
                 unitId: string;
-              }) => setQueue(addQueueEntry(entry))}
+              }) =>
+                runMutation(
+                  () => addQueueEntry(entry, queue),
+                  'เพิ่มคิวรายงานตัวลงฐานข้อมูลแล้ว'
+                )
+              }
             />
           )}
 
@@ -440,18 +477,24 @@ export const AdminPage: React.FC = () => {
             <AdminAnnouncementsTab
               announcements={announcements}
               onSaveAnnouncement={(item, triggerPush) =>
-                setAnnouncements(upsertAnnouncement(item, triggerPush))
+                runMutation(() => upsertAnnouncement(item, triggerPush))
               }
-              onResendPush={(item) => resendAnnouncementPush(item)}
-              onDeleteAnnouncement={(id) => setAnnouncements(deleteAnnouncement(id))}
+              onResendPush={(item) => runMutation(() => resendAnnouncementPush(item))}
+              onDeleteAnnouncement={(id) =>
+                runMutation(() => deleteAnnouncement(id), 'ลบข่าวประกาศเรียบร้อยแล้ว')
+              }
             />
           )}
 
           {activeTab === 'documents' && (
             <AdminDocumentsTab
               documents={documents}
-              onSaveDocument={(doc) => setDocuments(upsertDocument(doc))}
-              onDeleteDocument={(id) => setDocuments(deleteDocument(id))}
+              onSaveDocument={(docItem) =>
+                runMutation(() => upsertDocument(docItem), 'บันทึกข้อมูลเอกสารเรียบร้อยแล้ว')
+              }
+              onDeleteDocument={(id) =>
+                runMutation(() => deleteDocument(id), 'ลบรายการเอกสารเรียบร้อยแล้ว')
+              }
             />
           )}
 
@@ -460,20 +503,36 @@ export const AdminPage: React.FC = () => {
               videos={videos}
               guides={guides}
               faqs={faqs}
-              onSaveVideo={(v) => setVideos(upsertVideo(v))}
-              onDeleteVideo={(id) => setVideos(deleteVideo(id))}
-              onSaveGuide={(g) => setGuides(upsertSystemGuide(g))}
-              onDeleteGuide={(id) => setGuides(deleteSystemGuide(id))}
-              onSaveFaq={(f) => setFaqs(upsertFaq(f))}
-              onDeleteFaq={(id) => setFaqs(deleteFaq(id))}
+              onSaveVideo={(v) =>
+                runMutation(() => upsertVideo(v), 'บันทึกข้อมูลวิดีโอเรียบร้อยแล้ว')
+              }
+              onDeleteVideo={(id) =>
+                runMutation(() => deleteVideo(id), 'ลบวิดีโอเรียบร้อยแล้ว')
+              }
+              onSaveGuide={(g) =>
+                runMutation(() => upsertSystemGuide(g), 'บันทึกคู่มือระบบเรียบร้อยแล้ว')
+              }
+              onDeleteGuide={(id) =>
+                runMutation(() => deleteSystemGuide(id), 'ลบคู่มือระบบเรียบร้อยแล้ว')
+              }
+              onSaveFaq={(f) =>
+                runMutation(() => upsertFaq(f), 'บันทึกคำถามที่พบบ่อยเรียบร้อยแล้ว')
+              }
+              onDeleteFaq={(id) =>
+                runMutation(() => deleteFaq(id), 'ลบคำถามเรียบร้อยแล้ว')
+              }
             />
           )}
 
           {activeTab === 'units' && (
             <AdminUnitsTab
               units={units}
-              onSaveUnit={(unit) => setUnits(upsertUnit(unit))}
-              onDeleteUnit={(id) => setUnits(deleteUnit(id))}
+              onSaveUnit={(unit) =>
+                runMutation(() => upsertUnit(unit), 'บันทึกข้อมูลหน่วยบรรจุเรียบร้อยแล้ว')
+              }
+              onDeleteUnit={(id) =>
+                runMutation(() => deleteUnit(id), 'ลบข้อมูลหน่วยบรรจุเรียบร้อยแล้ว')
+              }
             />
           )}
 
@@ -482,8 +541,19 @@ export const AdminPage: React.FC = () => {
           {activeTab === 'settings' && (
             <AdminSettingsTab
               settings={settings}
-              onSaveSettings={(next) => setSettings(saveAppSettings(next))}
-              onDataReloaded={reloadAllData}
+              adminEmail={authUser.email || ''}
+              cmsData={{
+                units,
+                documents,
+                videos,
+                guides,
+                faqs,
+                announcements,
+                queue,
+              }}
+              onSaveSettings={(next) =>
+                runMutation(() => saveAppSettings(next))
+              }
             />
           )}
         </main>

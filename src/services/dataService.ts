@@ -1,15 +1,21 @@
 import {
-  CHECKLIST_DOCUMENTS,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import {
   DEFAULT_APP_SETTINGS,
-  FAQ_ITEMS,
-  INITIAL_ANALYTICS,
-  INITIAL_ANNOUNCEMENTS,
-  INITIAL_QUEUE,
-  INITIAL_UNITS,
-  MICRO_LEARNING_VIDEOS,
   PRE_POST_TEST_QUESTIONS,
   QUEST_STAGES,
-  SYSTEM_GUIDES,
 } from '../data/mockData';
 import {
   AnalyticsRecord,
@@ -19,38 +25,30 @@ import {
   FaqItem,
   FontSizePreference,
   MicroLearningVideo,
+  PersonnelType,
   QueueEntry,
   QueueStatus,
-  SyncMessage,
   SystemGuide,
   UnitInfo,
   UserLearningState,
   UserProfile,
 } from '../types/sao';
+import { db, handleFirestoreError, OperationType } from './firebase';
 
 /**
- * Full Modular Data Service Layer for SAO Friends
- * Supports complete CMS management across every section with real-time BroadcastChannel sync.
- * Cleanly structured so storage can be connected to Google Apps Script / Google Sheets later.
+ * Real-Time Cloud Data Service Layer for SAO Friends (Powered by Firebase Firestore)
+ * - Public CMS collections (settings, units, queue, documents, videos, guides, faqs, announcements)
+ *   sync live across ALL devices (Admin -> /tv display & mobile LINE OA newcomers).
+ * - Personal learner preferences remain PDPA-safe on device localStorage, while anonymized
+ *   learning metrics sync to Firestore /analytics for HR academic reporting.
  */
 
 const STORAGE_KEYS = {
-  PROFILE: 'sao_friends_profile_v1',
-  LEARNING: 'sao_friends_learning_v1',
+  PROFILE: 'sao_friends_profile_v2',
+  LEARNING: 'sao_friends_learning_v2',
   FONT_SIZE: 'sao_friends_font_size_v1',
-  UNITS: 'sao_friends_units_v1',
-  QUEUE: 'sao_friends_queue_v1',
-  ANALYTICS: 'sao_friends_analytics_v1',
-  DOCUMENTS: 'sao_friends_documents_v2',
-  VIDEOS: 'sao_friends_videos_v2',
-  GUIDES: 'sao_friends_guides_v2',
-  FAQS: 'sao_friends_faqs_v2',
-  ANNOUNCEMENTS: 'sao_friends_announcements_v2',
-  SETTINGS: 'sao_friends_settings_v2',
   NOTIF_OPTIN: 'sao_friends_notif_optin_v1',
 } as const;
-
-export const SYNC_CHANNEL_NAME = 'sao_friends_sync';
 
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -61,62 +59,35 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
-function broadcast(message: SyncMessage): void {
-  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
-  try {
-    const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
-    channel.postMessage(message);
-    channel.close();
-  } catch {
-    // Ignore BroadcastChannel errors in restricted environments
+function toIsoString(value: unknown, fallback = new Date().toISOString()): string {
+  if (typeof value === 'string' && value.length > 0) return value;
+  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as { toDate: () => Date }).toDate === 'function'
+  ) {
+    return (value as { toDate: () => Date }).toDate().toISOString();
   }
+  return fallback;
 }
 
-export function subscribeToSync(onMessage: (message: SyncMessage) => void): () => void {
-  let channel: BroadcastChannel | null = null;
-  if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
-    try {
-      channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
-      channel.onmessage = (event: MessageEvent<SyncMessage>) => {
-        if (event.data && typeof event.data === 'object') {
-          onMessage(event.data);
-        }
-      };
-    } catch {
-      channel = null;
-    }
-  }
+function sanitizeId(raw: string, prefix: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  return cleaned || `${prefix}-${Date.now()}`;
+}
 
-  const handleStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEYS.QUEUE) {
-      onMessage({ type: 'QUEUE_UPDATED', payload: {} });
-    } else if (event.key === STORAGE_KEYS.UNITS) {
-      onMessage({ type: 'UNITS_UPDATED' });
-    } else if (event.key === STORAGE_KEYS.ANALYTICS) {
-      onMessage({ type: 'ANALYTICS_UPDATED' });
-    } else if (event.key === STORAGE_KEYS.DOCUMENTS) {
-      onMessage({ type: 'CMS_UPDATED', payload: { entity: 'documents' } });
-    } else if (event.key === STORAGE_KEYS.VIDEOS) {
-      onMessage({ type: 'CMS_UPDATED', payload: { entity: 'videos' } });
-    } else if (event.key === STORAGE_KEYS.GUIDES) {
-      onMessage({ type: 'CMS_UPDATED', payload: { entity: 'guides' } });
-    } else if (event.key === STORAGE_KEYS.FAQS) {
-      onMessage({ type: 'CMS_UPDATED', payload: { entity: 'faqs' } });
-    } else if (event.key === STORAGE_KEYS.SETTINGS) {
-      onMessage({ type: 'CMS_UPDATED', payload: { entity: 'settings' } });
-    } else if (event.key === STORAGE_KEYS.ANNOUNCEMENTS) {
-      onMessage({ type: 'ANNOUNCEMENTS_UPDATED' });
-    }
-  };
+function trimMax(value: string | undefined | null, maxLen: number): string {
+  return (value || '').trim().slice(0, maxLen);
+}
 
-  window.addEventListener('storage', handleStorage);
-
-  return () => {
-    window.removeEventListener('storage', handleStorage);
-    if (channel) {
-      channel.close();
-    }
-  };
+function formatCurrentTime(): string {
+  return new Date().toLocaleTimeString('th-TH', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
 }
 
 // --- Smart URL Parsers (Google Drive Preview/Download & Video Embed) ---
@@ -133,7 +104,6 @@ export function parseGoogleDriveLink(rawUrl?: string): ParsedDriveLink | null {
   if (!rawUrl || !rawUrl.trim()) return null;
   const trimmed = rawUrl.trim();
 
-  // Match Google Drive File URL: /file/d/<FILE_ID>/...
   const fileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
   if (fileMatch?.[1]) {
     const id = fileMatch[1];
@@ -146,7 +116,6 @@ export function parseGoogleDriveLink(rawUrl?: string): ParsedDriveLink | null {
     };
   }
 
-  // Match Google Drive open?id=<FILE_ID> or uc?id=<FILE_ID>
   const queryIdMatch = trimmed.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([a-zA-Z0-9_-]+)/);
   if (queryIdMatch?.[1]) {
     const id = queryIdMatch[1];
@@ -159,7 +128,6 @@ export function parseGoogleDriveLink(rawUrl?: string): ParsedDriveLink | null {
     };
   }
 
-  // Match Google Docs / Sheets / Slides
   const docsMatch = trimmed.match(
     /docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([a-zA-Z0-9_-]+)/
   );
@@ -175,7 +143,6 @@ export function parseGoogleDriveLink(rawUrl?: string): ParsedDriveLink | null {
     };
   }
 
-  // Fallback for direct PDF or generic URL (uses Google Docs Viewer or direct iframe)
   return {
     previewUrl: trimmed,
     downloadUrl: trimmed,
@@ -195,13 +162,12 @@ export function parseVideoLink(urlOrId?: string, fallbackYoutubeId?: string): Pa
   const input = (urlOrId || fallbackYoutubeId || '').trim();
   if (!input) {
     return {
-      embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0',
-      provider: 'youtube',
-      youtubeId: 'dQw4w9WgXcQ',
+      embedUrl: '',
+      provider: 'external',
+      youtubeId: null,
     };
   }
 
-  // Google Drive video URL
   const driveMatch = input.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
   if (driveMatch?.[1]) {
     return {
@@ -211,22 +177,17 @@ export function parseVideoLink(urlOrId?: string, fallbackYoutubeId?: string): Pa
     };
   }
 
-  // YouTube full URLs (watch?v=, youtu.be/, shorts/, embed/)
-  const ytPatterns = [
-    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
-  ];
-  for (const regex of ytPatterns) {
-    const match = input.match(regex);
-    if (match?.[1]) {
-      return {
-        embedUrl: `https://www.youtube.com/embed/${match[1]}?rel=0`,
-        provider: 'youtube',
-        youtubeId: match[1],
-      };
-    }
+  const ytMatch = input.match(
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/
+  );
+  if (ytMatch?.[1]) {
+    return {
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`,
+      provider: 'youtube',
+      youtubeId: ytMatch[1],
+    };
   }
 
-  // Plain 11-char YouTube ID
   if (/^[a-zA-Z0-9_-]{11}$/.test(input)) {
     return {
       embedUrl: `https://www.youtube.com/embed/${input}?rel=0`,
@@ -242,44 +203,138 @@ export function parseVideoLink(urlOrId?: string, fallbackYoutubeId?: string): Pa
   };
 }
 
-// --- App Settings ---
+// --- Client-Side Image Compressor for Announcement Posters ---
 
-export function getAppSettings(): AppSettings {
-  const stored = safeParse<Partial<AppSettings>>(
-    localStorage.getItem(STORAGE_KEYS.SETTINGS),
-    {}
-  );
-  return {
-    ...DEFAULT_APP_SETTINGS,
-    ...stored,
-  };
+export async function compressImageToDataUrl(
+  file: File,
+  maxWidth = 1200,
+  maxChars = 420000
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่ถูกต้อง กรุณาเลือกไฟล์ JPG, PNG หรือ WebP'));
+      img.onload = () => {
+        let width = img.naturalWidth;
+        let height = img.naturalHeight;
+        if (width > maxWidth) {
+          height = Math.round((height * maxWidth) / width);
+          width = maxWidth;
+        }
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('เบราว์เซอร์ไม่รองรับการประมวลผลรูปภาพ'));
+          return;
+        }
+
+        let currentWidth = width;
+        let currentHeight = height;
+        let quality = 0.82;
+        let dataUrl = '';
+
+        for (let attempt = 0; attempt < 6; attempt++) {
+          canvas.width = currentWidth;
+          canvas.height = currentHeight;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, currentWidth, currentHeight);
+          ctx.drawImage(img, 0, 0, currentWidth, currentHeight);
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (dataUrl.length <= maxChars) {
+            resolve(dataUrl);
+            return;
+          }
+          quality = Math.max(0.45, quality - 0.12);
+          currentWidth = Math.round(currentWidth * 0.82);
+          currentHeight = Math.round(currentHeight * 0.82);
+        }
+
+        if (dataUrl.length <= 448000) {
+          resolve(dataUrl);
+        } else {
+          reject(new Error('รูปภาพมีขนาดใหญ่เกินไป กรุณาเลือกไฟล์ที่เล็กลง'));
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
-export function saveAppSettings(settings: AppSettings): AppSettings {
-  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'settings' } });
-  return settings;
+// --- Real System / Mobile Notification Helper (Service Worker + Web Notification API) ---
+
+let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+
+export function ensureNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return Promise.resolve(null);
+  }
+  if (!swRegistrationPromise) {
+    swRegistrationPromise = navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => reg)
+      .catch(() => null);
+  }
+  return swRegistrationPromise;
 }
 
-// --- User Profile (PDPA-Safe) ---
+export async function triggerRealSystemNotification(
+  title: string,
+  body: string,
+  tag?: string
+): Promise<boolean> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+
+  try {
+    const reg = await ensureNotificationServiceWorker();
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, {
+        body,
+        tag: tag || `sao-${Date.now()}`,
+        data: { url: '/' },
+      });
+      return true;
+    }
+  } catch {
+    // Fallback to standard Notification constructor
+  }
+
+  try {
+    new Notification(title, {
+      body,
+      tag: tag || `sao-${Date.now()}`,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// --- Local PDPA-Safe User Profile & Preferences ---
 
 export function getUserProfile(): UserProfile | null {
   return safeParse<UserProfile | null>(localStorage.getItem(STORAGE_KEYS.PROFILE), null);
 }
 
 export function saveUserProfile(
-  profile: Omit<UserProfile, 'anonymousId' | 'createdAt'>
+  profile: Omit<UserProfile, 'anonymousId' | 'createdAt'>,
+  documents?: DocumentItem[],
+  videos?: MicroLearningVideo[]
 ): UserProfile {
   const existing = getUserProfile();
   const nextProfile: UserProfile = {
     anonymousId:
       existing?.anonymousId ||
-      `SAO-${new Date().getFullYear() + 543}-${Math.floor(100 + Math.random() * 900)}`,
+      `SAO-${new Date().getFullYear() + 543}-${Math.floor(1000 + Math.random() * 9000)}`,
     createdAt: existing?.createdAt || new Date().toISOString(),
     ...profile,
   };
   localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(nextProfile));
-  syncCurrentUserToAnalytics(nextProfile, getLearningState());
+  void syncCurrentUserToAnalytics(nextProfile, getLearningState(), documents, videos);
   return nextProfile;
 }
 
@@ -301,178 +356,12 @@ export function saveMobileNotifOptIn(enabled: boolean): void {
   localStorage.setItem(STORAGE_KEYS.NOTIF_OPTIN, enabled ? 'true' : 'false');
 }
 
-// --- CMS: Documents (with Google Drive links) ---
-
-export function getDocuments(): DocumentItem[] {
-  const stored = safeParse<DocumentItem[] | null>(
-    localStorage.getItem(STORAGE_KEYS.DOCUMENTS),
-    null
-  );
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(CHECKLIST_DOCUMENTS));
-    return CHECKLIST_DOCUMENTS;
-  }
-  return stored;
-}
-
-export function upsertDocument(doc: DocumentItem): DocumentItem[] {
-  const list = getDocuments();
-  const exists = list.some((item) => item.id === doc.id);
-  const next = exists ? list.map((item) => (item.id === doc.id ? doc : item)) : [...list, doc];
-  localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'documents' } });
-  return next;
-}
-
-export function deleteDocument(docId: string): DocumentItem[] {
-  const next = getDocuments().filter((item) => item.id !== docId);
-  localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'documents' } });
-  return next;
-}
-
-// --- CMS: Micro-learning Videos ---
-
-export function getVideos(): MicroLearningVideo[] {
-  const stored = safeParse<MicroLearningVideo[] | null>(
-    localStorage.getItem(STORAGE_KEYS.VIDEOS),
-    null
-  );
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(MICRO_LEARNING_VIDEOS));
-    return MICRO_LEARNING_VIDEOS;
-  }
-  return stored;
-}
-
-export function upsertVideo(video: MicroLearningVideo): MicroLearningVideo[] {
-  const list = getVideos();
-  const exists = list.some((item) => item.id === video.id);
-  const next = exists
-    ? list.map((item) => (item.id === video.id ? video : item))
-    : [...list, video];
-  localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'videos' } });
-  return next;
-}
-
-export function deleteVideo(videoId: string): MicroLearningVideo[] {
-  const next = getVideos().filter((item) => item.id !== videoId);
-  localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'videos' } });
-  return next;
-}
-
-// --- CMS: System Guides ---
-
-export function getSystemGuides(): SystemGuide[] {
-  const stored = safeParse<SystemGuide[] | null>(
-    localStorage.getItem(STORAGE_KEYS.GUIDES),
-    null
-  );
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.GUIDES, JSON.stringify(SYSTEM_GUIDES));
-    return SYSTEM_GUIDES;
-  }
-  return stored;
-}
-
-export function upsertSystemGuide(guide: SystemGuide): SystemGuide[] {
-  const list = getSystemGuides();
-  const exists = list.some((item) => item.id === guide.id);
-  const next = exists
-    ? list.map((item) => (item.id === guide.id ? guide : item))
-    : [...list, guide];
-  localStorage.setItem(STORAGE_KEYS.GUIDES, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'guides' } });
-  return next;
-}
-
-export function deleteSystemGuide(guideId: string): SystemGuide[] {
-  const next = getSystemGuides().filter((item) => item.id !== guideId);
-  localStorage.setItem(STORAGE_KEYS.GUIDES, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'guides' } });
-  return next;
-}
-
-// --- CMS: FAQs ---
-
-export function getFaqs(): FaqItem[] {
-  const stored = safeParse<FaqItem[] | null>(localStorage.getItem(STORAGE_KEYS.FAQS), null);
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.FAQS, JSON.stringify(FAQ_ITEMS));
-    return FAQ_ITEMS;
-  }
-  return stored;
-}
-
-export function upsertFaq(faq: FaqItem): FaqItem[] {
-  const list = getFaqs();
-  const exists = list.some((item) => item.id === faq.id);
-  const next = exists ? list.map((item) => (item.id === faq.id ? faq : item)) : [...list, faq];
-  localStorage.setItem(STORAGE_KEYS.FAQS, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'faqs' } });
-  return next;
-}
-
-export function deleteFaq(faqId: string): FaqItem[] {
-  const next = getFaqs().filter((item) => item.id !== faqId);
-  localStorage.setItem(STORAGE_KEYS.FAQS, JSON.stringify(next));
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'faqs' } });
-  return next;
-}
-
-// --- CMS: Announcements & Mobile Push Notifications ---
-
-export function getAnnouncements(): AnnouncementItem[] {
-  const stored = safeParse<AnnouncementItem[] | null>(
-    localStorage.getItem(STORAGE_KEYS.ANNOUNCEMENTS),
-    null
-  );
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(INITIAL_ANNOUNCEMENTS));
-    return INITIAL_ANNOUNCEMENTS;
-  }
-  return stored;
-}
-
-export function upsertAnnouncement(
-  item: AnnouncementItem,
-  triggerPushIfEnabled = true
-): AnnouncementItem[] {
-  const list = getAnnouncements();
-  const exists = list.some((a) => a.id === item.id);
-  const next = exists
-    ? list.map((a) => (a.id === item.id ? item : a))
-    : [item, ...list];
-  localStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
-  if (triggerPushIfEnabled && item.notifyMobile) {
-    broadcast({ type: 'ANNOUNCEMENT_POSTED', payload: { announcement: item } });
-  } else {
-    broadcast({ type: 'ANNOUNCEMENTS_UPDATED' });
-  }
-  return next;
-}
-
-export function resendAnnouncementPush(item: AnnouncementItem): void {
-  broadcast({ type: 'ANNOUNCEMENT_POSTED', payload: { announcement: item } });
-}
-
-export function deleteAnnouncement(id: string): AnnouncementItem[] {
-  const next = getAnnouncements().filter((a) => a.id !== id);
-  localStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(next));
-  broadcast({ type: 'ANNOUNCEMENTS_UPDATED' });
-  return next;
-}
-
-// --- User Learning & Progress State ---
-
 const DEFAULT_LEARNING_STATE: UserLearningState = {
   checkedDocIds: [],
   watchedVideoIds: [],
   completedStageIds: [],
   completedMiniGameIds: [],
-  readAnnouncementIds: ['ann-3'],
+  readAnnouncementIds: [],
   preTestScore: null,
   preTestTotal: PRE_POST_TEST_QUESTIONS.length,
   postTestScore: null,
@@ -487,16 +376,26 @@ export function getLearningState(): UserLearningState {
     localStorage.getItem(STORAGE_KEYS.LEARNING),
     {}
   );
+  // Filter out removed stage-4 if any old browser state existed
+  const validStageIds = QUEST_STAGES.map((s) => s.id);
+  const cleanedStages = (saved.completedStageIds || []).filter((id) =>
+    validStageIds.includes(id)
+  );
   return {
     ...DEFAULT_LEARNING_STATE,
     ...saved,
+    completedStageIds: cleanedStages,
     completedMiniGameIds: saved.completedMiniGameIds || [],
-    readAnnouncementIds: saved.readAnnouncementIds || ['ann-3'],
+    readAnnouncementIds: saved.readAnnouncementIds || [],
+    preTestTotal: PRE_POST_TEST_QUESTIONS.length,
+    postTestTotal: PRE_POST_TEST_QUESTIONS.length,
   };
 }
 
 export function saveLearningState(
-  updater: (prev: UserLearningState) => UserLearningState
+  updater: (prev: UserLearningState) => UserLearningState,
+  documents?: DocumentItem[],
+  videos?: MicroLearningVideo[]
 ): UserLearningState {
   const prev = getLearningState();
   const next: UserLearningState = {
@@ -507,46 +406,53 @@ export function saveLearningState(
 
   const profile = getUserProfile();
   if (profile) {
-    syncCurrentUserToAnalytics(profile, next);
+    void syncCurrentUserToAnalytics(profile, next, documents, videos);
   }
   return next;
 }
 
 export function calculateProgressMetrics(
   learning: UserLearningState,
-  personnelType: 'civil_servant' | 'employee' = 'civil_servant',
-  documentsInput?: DocumentItem[],
-  videosInput?: MicroLearningVideo[]
+  personnelType: PersonnelType = 'civil_servant',
+  documentsInput: DocumentItem[] = [],
+  videosInput: MicroLearningVideo[] = []
 ) {
-  const allDocs = documentsInput || getDocuments();
-  const allVideos = videosInput || getVideos();
-
-  const relevantDocs = allDocs.filter(
-    (doc) => doc.applicableTo === 'all' || doc.applicableTo === personnelType
+  const relevantDocs = documentsInput.filter(
+    (d) => d.applicableTo === 'all' || d.applicableTo === personnelType
   );
-  const checkedRelevantCount = relevantDocs.filter((doc) =>
-    learning.checkedDocIds.includes(doc.id)
+  const checkedRelevantCount = relevantDocs.filter((d) =>
+    learning.checkedDocIds.includes(d.id)
   ).length;
   const docsPct = relevantDocs.length
     ? Math.round((checkedRelevantCount / relevantDocs.length) * 100)
     : 0;
 
-  const watchedRelevantVideosCount = allVideos.filter((v) =>
+  const watchedRelevantVideosCount = videosInput.filter((v) =>
     learning.watchedVideoIds.includes(v.id)
   ).length;
-  const videosPct = allVideos.length
-    ? Math.round((watchedRelevantVideosCount / allVideos.length) * 100)
+  const videosPct = videosInput.length
+    ? Math.round((watchedRelevantVideosCount / videosInput.length) * 100)
     : 0;
 
-  // Learning quests includes 4 stages + pre-test + post-test (6 milestones)
+  // Quests includes 3 stages + pre-test + post-test (5 milestones)
+  const validStageIds = QUEST_STAGES.map((s) => s.id);
+  const completedStagesCount = learning.completedStageIds.filter((id) =>
+    validStageIds.includes(id)
+  ).length;
   const questMilestonesTotal = QUEST_STAGES.length + 2;
   const questMilestonesDone =
-    learning.completedStageIds.length +
+    completedStagesCount +
     (learning.preTestScore !== null ? 1 : 0) +
     (learning.postTestScore !== null ? 1 : 0);
   const questsPct = Math.round((questMilestonesDone / questMilestonesTotal) * 100);
 
-  const overallPct = Math.round((docsPct + videosPct + questsPct) / 3);
+  // Average over active sections so empty CMS docs/videos don't cap overall progress unfairly
+  const activeParts: number[] = [questsPct];
+  if (relevantDocs.length > 0) activeParts.push(docsPct);
+  if (videosInput.length > 0) activeParts.push(videosPct);
+  const overallPct = Math.round(
+    activeParts.reduce((sum, val) => sum + val, 0) / activeParts.length
+  );
 
   // Badges unlocked
   const unlockedBadgeIds: string[] = [];
@@ -556,7 +462,7 @@ export function calculateProgressMetrics(
       unlockedBadgeIds.push(stage.badgeId);
     }
   });
-  if (allVideos.length > 0 && watchedRelevantVideosCount >= allVideos.length) {
+  if (videosInput.length > 0 && watchedRelevantVideosCount >= videosInput.length) {
     unlockedBadgeIds.push('badge-media-master');
   }
   if (learning.completedMiniGameIds.length >= 2) {
@@ -572,7 +478,7 @@ export function calculateProgressMetrics(
 
   // XP calculation
   const docXp = checkedRelevantCount * 20;
-  const videoXp = allVideos.reduce(
+  const videoXp = videosInput.reduce(
     (sum, v) => (learning.watchedVideoIds.includes(v.id) ? sum + v.xpReward : sum),
     0
   );
@@ -593,9 +499,9 @@ export function calculateProgressMetrics(
     totalRelevantDocs: relevantDocs.length,
     videosPct,
     watchedVideosCount: watchedRelevantVideosCount,
-    totalVideos: allVideos.length,
+    totalVideos: videosInput.length,
     questsPct,
-    completedStagesCount: learning.completedStageIds.length,
+    completedStagesCount,
     totalStages: QUEST_STAGES.length,
     completedMiniGamesCount: learning.completedMiniGameIds.length,
     overallPct,
@@ -604,179 +510,703 @@ export function calculateProgressMetrics(
   };
 }
 
-// --- Units & Housing ---
+// =========================================================================
+// FIRESTORE REAL-TIME SUBSCRIPTIONS (Cross-Device Live Sync)
+// =========================================================================
 
-export function getUnits(): UnitInfo[] {
-  const stored = safeParse<UnitInfo[] | null>(localStorage.getItem(STORAGE_KEYS.UNITS), null);
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.UNITS, JSON.stringify(INITIAL_UNITS));
-    return INITIAL_UNITS;
-  }
-  return stored;
-}
-
-export function saveUnits(units: UnitInfo[]): UnitInfo[] {
-  localStorage.setItem(STORAGE_KEYS.UNITS, JSON.stringify(units));
-  broadcast({ type: 'UNITS_UPDATED' });
-  return units;
-}
-
-export function upsertUnit(unit: UnitInfo): UnitInfo[] {
-  const units = getUnits();
-  const idx = units.findIndex((u) => u.id === unit.id);
-  const next = idx >= 0 ? units.map((u) => (u.id === unit.id ? unit : u)) : [...units, unit];
-  return saveUnits(next);
-}
-
-export function deleteUnit(unitId: string): UnitInfo[] {
-  const units = getUnits().filter((u) => u.id !== unitId);
-  return saveUnits(units);
-}
-
-// --- Queue Management (Synced with /tv and /admin) ---
-
-export function getQueueList(): QueueEntry[] {
-  const stored = safeParse<QueueEntry[] | null>(localStorage.getItem(STORAGE_KEYS.QUEUE), null);
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(INITIAL_QUEUE));
-    return INITIAL_QUEUE;
-  }
-  return stored;
-}
-
-function saveQueueList(
-  queue: QueueEntry[],
-  payload: { recalledQueueId?: string; calledQueueId?: string } = {}
-): QueueEntry[] {
-  localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(queue));
-  broadcast({ type: 'QUEUE_UPDATED', payload });
-  return queue;
-}
-
-function formatCurrentTime(): string {
-  const now = new Date();
-  return now.toLocaleTimeString('th-TH', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-}
-
-export function callNextQueue(): QueueEntry[] {
-  const queue = getQueueList();
-  const nextWaiting = queue.find((item) => item.status === 'waiting');
-  if (!nextWaiting) return queue;
-
-  const updated = queue.map((item) => {
-    if (item.status === 'calling') {
-      return { ...item, status: 'completed' as QueueStatus };
+export function subscribeSettings(onData: (settings: AppSettings) => void): () => void {
+  const ref = doc(db, 'settings', 'app');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_APP_SETTINGS);
+        return;
+      }
+      const data = snap.data() as Partial<AppSettings>;
+      onData({
+        ...DEFAULT_APP_SETTINGS,
+        ...data,
+      });
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, 'settings/app');
     }
-    if (item.id === nextWaiting.id) {
-      return {
-        ...item,
-        status: 'calling' as QueueStatus,
-        calledAt: formatCurrentTime(),
-      };
-    }
-    return item;
-  });
-
-  return saveQueueList(updated, { calledQueueId: nextWaiting.id });
-}
-
-export function callSpecificQueue(queueId: string): QueueEntry[] {
-  const queue = getQueueList();
-  const updated = queue.map((item) => {
-    if (item.id === queueId) {
-      return {
-        ...item,
-        status: 'calling' as QueueStatus,
-        calledAt: formatCurrentTime(),
-      };
-    }
-    if (item.status === 'calling') {
-      return { ...item, status: 'completed' as QueueStatus };
-    }
-    return item;
-  });
-  return saveQueueList(updated, { calledQueueId: queueId });
-}
-
-export function recallQueue(queueId: string): QueueEntry[] {
-  const queue = getQueueList();
-  const updated = queue.map((item) =>
-    item.id === queueId
-      ? {
-          ...item,
-          status: 'calling' as QueueStatus,
-          calledAt: formatCurrentTime(),
-          recallCount: (item.recallCount || 0) + 1,
-        }
-      : item.status === 'calling'
-        ? { ...item, status: 'completed' as QueueStatus }
-        : item
   );
-  return saveQueueList(updated, { recalledQueueId: queueId });
 }
 
-export function updateQueueStatus(queueId: string, status: QueueStatus): QueueEntry[] {
-  const queue = getQueueList();
-  const updated = queue.map((item) => {
-    if (item.id === queueId) {
-      return {
-        ...item,
-        status,
-        calledAt: status === 'calling' ? formatCurrentTime() : item.calledAt,
-      };
+export function subscribeUnits(onData: (units: UnitInfo[]) => void): () => void {
+  const q = query(collection(db, 'units'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: UnitInfo[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          name: String(data.name || ''),
+          shortName: String(data.shortName || ''),
+          province: String(data.province || ''),
+          region: String(data.region || ''),
+          housingStatus: (data.housingStatus as UnitInfo['housingStatus']) || 'none',
+          housingDetails: String(data.housingDetails || ''),
+          rentAllowanceSummary: String(data.rentAllowanceSummary || ''),
+          employeeHousingNote: String(data.employeeHousingNote || ''),
+          coordinatorName: String(data.coordinatorName || ''),
+          coordinatorRole: String(data.coordinatorRole || ''),
+          coordinatorPhone: String(data.coordinatorPhone || ''),
+          mapsUrl: String(data.mapsUrl || ''),
+          address: String(data.address || ''),
+        };
+      });
+      items.sort((a, b) => a.name.localeCompare(b.name, 'th'));
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'units');
     }
-    if (status === 'calling' && item.status === 'calling') {
-      return { ...item, status: 'completed' as QueueStatus };
+  );
+}
+
+export function subscribeQueue(onData: (queue: QueueEntry[]) => void): () => void {
+  const q = query(collection(db, 'queue'), orderBy('orderIndex', 'asc'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: QueueEntry[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          queueNumber: String(data.queueNumber || ''),
+          fullName: String(data.fullName || ''),
+          personnelType: (data.personnelType as PersonnelType) || 'civil_servant',
+          batchCode: String(data.batchCode || ''),
+          unitId: String(data.unitId || ''),
+          status: (data.status as QueueStatus) || 'waiting',
+          calledAt: typeof data.calledAt === 'string' ? data.calledAt : undefined,
+          recallCount: Number(data.recallCount || 0),
+          orderIndex: Number(data.orderIndex || 0),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'queue');
     }
-    return item;
-  });
-  return saveQueueList(updated, status === 'calling' ? { calledQueueId: queueId } : {});
+  );
 }
 
-export function updateQueueUnit(queueId: string, unitId: string): QueueEntry[] {
-  const queue = getQueueList();
-  const updated = queue.map((item) => (item.id === queueId ? { ...item, unitId } : item));
-  return saveQueueList(updated);
+export function subscribeDocuments(onData: (docs: DocumentItem[]) => void): () => void {
+  const q = query(collection(db, 'documents'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: DocumentItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: String(data.title || ''),
+          category: (data.category as DocumentItem['category']) || 'รายงานตัว',
+          copiesRequired: String(data.copiesRequired || ''),
+          applicableTo: (data.applicableTo as DocumentItem['applicableTo']) || 'all',
+          summary: String(data.summary || ''),
+          preparationSteps: Array.isArray(data.preparationSteps)
+            ? data.preparationSteps.map(String)
+            : [],
+          sampleNote: String(data.sampleNote || ''),
+          commonMistake: String(data.commonMistake || ''),
+          driveUrl: typeof data.driveUrl === 'string' && data.driveUrl ? data.driveUrl : undefined,
+          driveLabel:
+            typeof data.driveLabel === 'string' && data.driveLabel ? data.driveLabel : undefined,
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'documents');
+    }
+  );
 }
 
-export function addQueueEntry(
-  entry: Omit<QueueEntry, 'id' | 'queueNumber' | 'status' | 'recallCount'>
-): QueueEntry[] {
-  const queue = getQueueList();
-  const nextNumber = queue.length + 1;
-  const queueNumber = `A${String(nextNumber).padStart(3, '0')}`;
-  const newEntry: QueueEntry = {
-    ...entry,
-    id: `q-${Date.now()}`,
-    queueNumber,
-    status: 'waiting',
-    recallCount: 0,
+export function subscribeVideos(onData: (videos: MicroLearningVideo[]) => void): () => void {
+  const q = query(collection(db, 'videos'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: MicroLearningVideo[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: String(data.title || ''),
+          category: String(data.category || ''),
+          duration: String(data.duration || ''),
+          youtubeId: String(data.youtubeId || ''),
+          videoUrl: typeof data.videoUrl === 'string' && data.videoUrl ? data.videoUrl : undefined,
+          summary: String(data.summary || ''),
+          keyTakeaways: Array.isArray(data.keyTakeaways) ? data.keyTakeaways.map(String) : [],
+          xpReward: Number(data.xpReward || 75),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'videos');
+    }
+  );
+}
+
+export function subscribeSystemGuides(onData: (guides: SystemGuide[]) => void): () => void {
+  const q = query(collection(db, 'guides'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: SystemGuide[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          systemName: String(data.systemName || ''),
+          shortTag: String(data.shortTag || ''),
+          overview: String(data.overview || ''),
+          loginFormat: String(data.loginFormat || ''),
+          steps: Array.isArray(data.steps) ? data.steps.map(String) : [],
+          troubleshooting: String(data.troubleshooting || ''),
+          supportContact: String(data.supportContact || ''),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'guides');
+    }
+  );
+}
+
+export function subscribeFaqs(onData: (faqs: FaqItem[]) => void): () => void {
+  const q = query(collection(db, 'faqs'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: FaqItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          category: (data.category as FaqItem['category']) || 'รายงานตัว',
+          question: String(data.question || ''),
+          answer: String(data.answer || ''),
+          applicableTo: (data.applicableTo as FaqItem['applicableTo']) || 'all',
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'faqs');
+    }
+  );
+}
+
+export function subscribeAnnouncements(
+  onData: (announcements: AnnouncementItem[]) => void
+): () => void {
+  const q = query(collection(db, 'announcements'), orderBy('createdAt', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: AnnouncementItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          title: String(data.title || ''),
+          body: String(data.body || ''),
+          priority: (data.priority as AnnouncementItem['priority']) || 'general',
+          notifyMobile: Boolean(data.notifyMobile),
+          showImageOnHome: Boolean(data.showImageOnHome),
+          imageDataUrl:
+            typeof data.imageDataUrl === 'string' && data.imageDataUrl
+              ? data.imageDataUrl
+              : undefined,
+          linkUrl: typeof data.linkUrl === 'string' && data.linkUrl ? data.linkUrl : undefined,
+          pushNonce: Number(data.pushNonce || 0),
+          createdAt: toIsoString(data.createdAt),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'announcements');
+    }
+  );
+}
+
+export function subscribeAnalytics(onData: (records: AnalyticsRecord[]) => void): () => void {
+  const q = query(collection(db, 'analytics'), limit(500));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: AnalyticsRecord[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          anonymousId: String(data.anonymousId || d.id),
+          personnelType: (data.personnelType as PersonnelType) || 'civil_servant',
+          batchCode: String(data.batchCode || ''),
+          preTestScore:
+            typeof data.preTestScore === 'number' ? data.preTestScore : null,
+          postTestScore:
+            typeof data.postTestScore === 'number' ? data.postTestScore : null,
+          totalQuestions: Number(data.totalQuestions || PRE_POST_TEST_QUESTIONS.length),
+          completedStageIds: Array.isArray(data.completedStageIds)
+            ? data.completedStageIds.map(String)
+            : [],
+          docsCompletionPct: Number(data.docsCompletionPct || 0),
+          videosCompletionPct: Number(data.videosCompletionPct || 0),
+          satisfactionRating:
+            typeof data.satisfactionRating === 'number' ? data.satisfactionRating : null,
+          updatedAt: toIsoString(data.updatedAt),
+        };
+      });
+      items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'analytics');
+    }
+  );
+}
+
+// =========================================================================
+// FIRESTORE WRITE MUTATIONS (Validated against firebase-blueprint.json)
+// =========================================================================
+
+export async function saveAppSettings(settings: AppSettings): Promise<void> {
+  const path = 'settings/app';
+  try {
+    await setDoc(doc(db, 'settings', 'app'), {
+      appName: trimMax(settings.appName, 100) || 'SAO Friends',
+      welcomeHeadline: trimMax(settings.welcomeHeadline, 200) || 'ยินดีต้อนรับสู่ครอบครัว สตง.',
+      welcomeSubtitle: trimMax(settings.welcomeSubtitle, 500),
+      organizationCredit:
+        trimMax(settings.organizationCredit, 250) ||
+        'จัดทำโดย สำนักบริหารทรัพยากรบุคคล สำนักงานการตรวจเงินแผ่นดิน',
+      defaultBatchCode: trimMax(settings.defaultBatchCode, 100),
+      enableMiniGames: Boolean(settings.enableMiniGames),
+      enableMobileNotifications: Boolean(settings.enableMobileNotifications),
+      enableTvSoundByDefault: Boolean(settings.enableTvSoundByDefault),
+      tvFooterNotice: trimMax(settings.tvFooterNotice, 400),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertUnit(unit: UnitInfo): Promise<void> {
+  const id = sanitizeId(unit.id, 'unit');
+  const path = `units/${id}`;
+  try {
+    await setDoc(doc(db, 'units', id), {
+      id,
+      name: trimMax(unit.name, 250),
+      shortName: trimMax(unit.shortName, 120) || trimMax(unit.name, 120),
+      province: trimMax(unit.province, 100),
+      region: trimMax(unit.region, 100),
+      housingStatus: unit.housingStatus,
+      housingDetails: trimMax(unit.housingDetails, 2000),
+      rentAllowanceSummary: trimMax(unit.rentAllowanceSummary, 2000),
+      employeeHousingNote: trimMax(unit.employeeHousingNote, 2000),
+      coordinatorName: trimMax(unit.coordinatorName, 200),
+      coordinatorRole: trimMax(unit.coordinatorRole, 200),
+      coordinatorPhone: trimMax(unit.coordinatorPhone, 80),
+      mapsUrl: trimMax(unit.mapsUrl, 600),
+      address: trimMax(unit.address, 500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUnit(unitId: string): Promise<void> {
+  const path = `units/${unitId}`;
+  try {
+    await deleteDoc(doc(db, 'units', unitId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function buildQueueDocPayload(entry: QueueEntry) {
+  const payload: Record<string, unknown> = {
+    id: entry.id,
+    queueNumber: trimMax(entry.queueNumber, 32),
+    fullName: trimMax(entry.fullName, 200),
+    personnelType: entry.personnelType,
+    batchCode: trimMax(entry.batchCode, 100),
+    unitId: trimMax(entry.unitId, 128),
+    status: entry.status,
+    recallCount: Math.max(0, Math.min(999, Math.floor(entry.recallCount || 0))),
+    orderIndex: Math.max(0, Math.min(1000000, Math.floor(entry.orderIndex || 0))),
+    updatedAt: serverTimestamp(),
   };
-  return saveQueueList([...queue, newEntry]);
-}
-
-export function deleteQueueEntry(queueId: string): QueueEntry[] {
-  const updated = getQueueList().filter((item) => item.id !== queueId);
-  return saveQueueList(updated);
-}
-
-// --- Research & Learning Analytics ---
-
-export function getAnalyticsRecords(): AnalyticsRecord[] {
-  const stored = safeParse<AnalyticsRecord[] | null>(
-    localStorage.getItem(STORAGE_KEYS.ANALYTICS),
-    null
-  );
-  if (!stored || stored.length === 0) {
-    localStorage.setItem(STORAGE_KEYS.ANALYTICS, JSON.stringify(INITIAL_ANALYTICS));
-    return INITIAL_ANALYTICS;
+  if (entry.calledAt) {
+    payload.calledAt = trimMax(entry.calledAt, 40);
   }
-  return stored;
+  return payload;
 }
+
+export async function addQueueEntry(
+  entry: Omit<QueueEntry, 'id' | 'queueNumber' | 'status' | 'recallCount' | 'orderIndex'>,
+  currentQueue: QueueEntry[]
+): Promise<void> {
+  const maxOrder = currentQueue.reduce((max, item) => Math.max(max, item.orderIndex || 0), 0);
+  const nextOrder = maxOrder + 1;
+  const id = sanitizeId(`q-${Date.now()}`, 'q');
+  const queueNumber = `A${String(nextOrder).padStart(3, '0')}`;
+  const path = `queue/${id}`;
+  try {
+    const newEntry: QueueEntry = {
+      ...entry,
+      id,
+      queueNumber,
+      status: 'waiting',
+      recallCount: 0,
+      orderIndex: nextOrder,
+    };
+    await setDoc(doc(db, 'queue', id), buildQueueDocPayload(newEntry));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function callNextQueue(currentQueue: QueueEntry[]): Promise<void> {
+  const nextWaiting = currentQueue.find((item) => item.status === 'waiting');
+  if (!nextWaiting) return;
+
+  const path = 'queue/batch-call-next';
+  try {
+    const batch = writeBatch(db);
+    const nowTime = formatCurrentTime();
+    currentQueue.forEach((item) => {
+      if (item.status === 'calling') {
+        batch.set(
+          doc(db, 'queue', item.id),
+          buildQueueDocPayload({ ...item, status: 'completed' })
+        );
+      }
+    });
+    batch.set(
+      doc(db, 'queue', nextWaiting.id),
+      buildQueueDocPayload({
+        ...nextWaiting,
+        status: 'calling',
+        calledAt: nowTime,
+      })
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function callSpecificQueue(
+  queueId: string,
+  currentQueue: QueueEntry[]
+): Promise<void> {
+  const target = currentQueue.find((q) => q.id === queueId);
+  if (!target) return;
+
+  const path = `queue/${queueId}`;
+  try {
+    const batch = writeBatch(db);
+    const nowTime = formatCurrentTime();
+    currentQueue.forEach((item) => {
+      if (item.id !== queueId && item.status === 'calling') {
+        batch.set(
+          doc(db, 'queue', item.id),
+          buildQueueDocPayload({ ...item, status: 'completed' })
+        );
+      }
+    });
+    batch.set(
+      doc(db, 'queue', target.id),
+      buildQueueDocPayload({
+        ...target,
+        status: 'calling',
+        calledAt: nowTime,
+      })
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function recallQueue(queueId: string, currentQueue: QueueEntry[]): Promise<void> {
+  const target = currentQueue.find((q) => q.id === queueId);
+  if (!target) return;
+
+  const path = `queue/${queueId}`;
+  try {
+    const batch = writeBatch(db);
+    const nowTime = formatCurrentTime();
+    currentQueue.forEach((item) => {
+      if (item.id !== queueId && item.status === 'calling') {
+        batch.set(
+          doc(db, 'queue', item.id),
+          buildQueueDocPayload({ ...item, status: 'completed' })
+        );
+      }
+    });
+    batch.set(
+      doc(db, 'queue', target.id),
+      buildQueueDocPayload({
+        ...target,
+        status: 'calling',
+        calledAt: nowTime,
+        recallCount: (target.recallCount || 0) + 1,
+      })
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateQueueStatus(
+  queueId: string,
+  status: QueueStatus,
+  currentQueue: QueueEntry[]
+): Promise<void> {
+  const target = currentQueue.find((q) => q.id === queueId);
+  if (!target) return;
+
+  const path = `queue/${queueId}`;
+  try {
+    const batch = writeBatch(db);
+    if (status === 'calling') {
+      currentQueue.forEach((item) => {
+        if (item.id !== queueId && item.status === 'calling') {
+          batch.set(
+            doc(db, 'queue', item.id),
+            buildQueueDocPayload({ ...item, status: 'completed' })
+          );
+        }
+      });
+    }
+    batch.set(
+      doc(db, 'queue', target.id),
+      buildQueueDocPayload({
+        ...target,
+        status,
+        calledAt: status === 'calling' ? formatCurrentTime() : target.calledAt,
+      })
+    );
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateQueueUnit(
+  queueId: string,
+  unitId: string,
+  currentQueue: QueueEntry[]
+): Promise<void> {
+  const target = currentQueue.find((q) => q.id === queueId);
+  if (!target) return;
+  const path = `queue/${queueId}`;
+  try {
+    await setDoc(doc(db, 'queue', target.id), buildQueueDocPayload({ ...target, unitId }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteQueueEntry(queueId: string): Promise<void> {
+  const path = `queue/${queueId}`;
+  try {
+    await deleteDoc(doc(db, 'queue', queueId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertDocument(item: DocumentItem): Promise<void> {
+  const id = sanitizeId(item.id, 'doc');
+  const path = `documents/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      title: trimMax(item.title, 250),
+      category: item.category,
+      copiesRequired: trimMax(item.copiesRequired, 150),
+      applicableTo: item.applicableTo,
+      summary: trimMax(item.summary, 1000),
+      preparationSteps: (item.preparationSteps || [])
+        .map((s) => trimMax(s, 400))
+        .filter(Boolean)
+        .slice(0, 20),
+      sampleNote: trimMax(item.sampleNote, 1000),
+      commonMistake: trimMax(item.commonMistake, 1000),
+      updatedAt: serverTimestamp(),
+    };
+    if (item.driveUrl?.trim()) payload.driveUrl = trimMax(item.driveUrl, 600);
+    if (item.driveLabel?.trim()) payload.driveLabel = trimMax(item.driveLabel, 200);
+    await setDoc(doc(db, 'documents', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteDocument(docId: string): Promise<void> {
+  const path = `documents/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'documents', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertVideo(video: MicroLearningVideo): Promise<void> {
+  const id = sanitizeId(video.id, 'vid');
+  const path = `videos/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      id,
+      title: trimMax(video.title, 250),
+      category: trimMax(video.category, 100),
+      duration: trimMax(video.duration, 40),
+      youtubeId: trimMax(video.youtubeId, 100),
+      summary: trimMax(video.summary, 1500),
+      keyTakeaways: (video.keyTakeaways || [])
+        .map((s) => trimMax(s, 400))
+        .filter(Boolean)
+        .slice(0, 20),
+      xpReward: Math.max(0, Math.min(1000, Math.floor(video.xpReward || 75))),
+      updatedAt: serverTimestamp(),
+    };
+    if (video.videoUrl?.trim()) payload.videoUrl = trimMax(video.videoUrl, 600);
+    await setDoc(doc(db, 'videos', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteVideo(videoId: string): Promise<void> {
+  const path = `videos/${videoId}`;
+  try {
+    await deleteDoc(doc(db, 'videos', videoId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertSystemGuide(guide: SystemGuide): Promise<void> {
+  const id = sanitizeId(guide.id, 'guide');
+  const path = `guides/${id}`;
+  try {
+    await setDoc(doc(db, 'guides', id), {
+      id,
+      systemName: trimMax(guide.systemName, 250),
+      shortTag: trimMax(guide.shortTag, 100),
+      overview: trimMax(guide.overview, 1500),
+      loginFormat: trimMax(guide.loginFormat, 500),
+      steps: (guide.steps || [])
+        .map((s) => trimMax(s, 400))
+        .filter(Boolean)
+        .slice(0, 25),
+      troubleshooting: trimMax(guide.troubleshooting, 1000),
+      supportContact: trimMax(guide.supportContact, 300),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteSystemGuide(guideId: string): Promise<void> {
+  const path = `guides/${guideId}`;
+  try {
+    await deleteDoc(doc(db, 'guides', guideId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertFaq(faq: FaqItem): Promise<void> {
+  const id = sanitizeId(faq.id, 'faq');
+  const path = `faqs/${id}`;
+  try {
+    await setDoc(doc(db, 'faqs', id), {
+      id,
+      category: faq.category,
+      question: trimMax(faq.question, 400),
+      answer: trimMax(faq.answer, 3000),
+      applicableTo: faq.applicableTo,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteFaq(faqId: string): Promise<void> {
+  const path = `faqs/${faqId}`;
+  try {
+    await deleteDoc(doc(db, 'faqs', faqId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertAnnouncement(
+  item: AnnouncementItem,
+  triggerPushIfEnabled = true
+): Promise<void> {
+  const id = sanitizeId(item.id, 'ann');
+  const path = `announcements/${id}`;
+  try {
+    const nextNonce =
+      triggerPushIfEnabled && item.notifyMobile
+        ? (item.pushNonce || 0) + 1
+        : item.pushNonce || 0;
+
+    const payload: Record<string, unknown> = {
+      id,
+      title: trimMax(item.title, 250),
+      body: trimMax(item.body, 3000),
+      priority: item.priority,
+      notifyMobile: Boolean(item.notifyMobile),
+      showImageOnHome: Boolean(item.showImageOnHome),
+      pushNonce: Math.min(100000, Math.max(0, nextNonce)),
+      createdAt: trimMax(item.createdAt || new Date().toISOString(), 40),
+      updatedAt: serverTimestamp(),
+    };
+    if (item.imageDataUrl && item.imageDataUrl.length <= 450000) {
+      payload.imageDataUrl = item.imageDataUrl;
+    }
+    if (item.linkUrl?.trim()) {
+      payload.linkUrl = trimMax(item.linkUrl, 600);
+    }
+    await setDoc(doc(db, 'announcements', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function resendAnnouncementPush(item: AnnouncementItem): Promise<void> {
+  await upsertAnnouncement({ ...item, notifyMobile: true }, true);
+}
+
+export async function deleteAnnouncement(id: string): Promise<void> {
+  const path = `announcements/${id}`;
+  try {
+    await deleteDoc(doc(db, 'announcements', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// --- Research & Anonymized Learning Analytics ---
 
 export function computeMeanAndSd(values: number[]): { mean: number; sd: number } {
   if (values.length === 0) return { mean: 0, sd: 0 };
@@ -787,40 +1217,53 @@ export function computeMeanAndSd(values: number[]): { mean: number; sd: number }
   return { mean, sd: Math.sqrt(variance) };
 }
 
-export function syncCurrentUserToAnalytics(
+export async function syncCurrentUserToAnalytics(
   profile: UserProfile,
-  learning: UserLearningState
-): void {
-  const records = getAnalyticsRecords();
-  const metrics = calculateProgressMetrics(learning, profile.personnelType);
+  learning: UserLearningState,
+  documents: DocumentItem[] = [],
+  videos: MicroLearningVideo[] = []
+): Promise<void> {
+  const recordId = sanitizeId(`user-${profile.anonymousId}`, 'user');
+  const metrics = calculateProgressMetrics(learning, profile.personnelType, documents, videos);
+  const path = `analytics/${recordId}`;
 
-  const record: AnalyticsRecord = {
-    id: `user-${profile.anonymousId}`,
-    anonymousId: profile.anonymousId,
-    personnelType: profile.personnelType,
-    batchCode: profile.batchCode,
-    preTestScore: learning.preTestScore,
-    postTestScore: learning.postTestScore,
-    totalQuestions: learning.preTestTotal,
-    completedStageIds: learning.completedStageIds,
-    docsCompletionPct: metrics.docsPct,
-    videosCompletionPct: metrics.videosPct,
-    satisfactionRating: learning.satisfactionRating,
-    updatedAt: new Date().toISOString(),
-  };
+  try {
+    const payload: Record<string, unknown> = {
+      id: recordId,
+      anonymousId: sanitizeId(profile.anonymousId, 'SAO'),
+      personnelType: profile.personnelType,
+      batchCode: trimMax(profile.batchCode, 100),
+      totalQuestions: PRE_POST_TEST_QUESTIONS.length,
+      completedStageIds: learning.completedStageIds.slice(0, 10),
+      docsCompletionPct: Math.max(0, Math.min(100, Math.round(metrics.docsPct))),
+      videosCompletionPct: Math.max(0, Math.min(100, Math.round(metrics.videosPct))),
+      updatedAt: serverTimestamp(),
+    };
+    if (learning.preTestScore !== null) {
+      payload.preTestScore = Math.max(0, Math.min(50, Math.floor(learning.preTestScore)));
+    }
+    if (learning.postTestScore !== null) {
+      payload.postTestScore = Math.max(0, Math.min(50, Math.floor(learning.postTestScore)));
+    }
+    if (learning.satisfactionRating !== null) {
+      payload.satisfactionRating = Math.max(
+        1,
+        Math.min(5, Math.floor(learning.satisfactionRating))
+      );
+    }
 
-  const existingIdx = records.findIndex((r) => r.anonymousId === profile.anonymousId);
-  const nextRecords =
-    existingIdx >= 0
-      ? records.map((r, i) => (i === existingIdx ? record : r))
-      : [record, ...records];
-
-  localStorage.setItem(STORAGE_KEYS.ANALYTICS, JSON.stringify(nextRecords));
-  broadcast({ type: 'ANALYTICS_UPDATED' });
+    await setDoc(doc(db, 'analytics', recordId), payload);
+  } catch (error) {
+    // Log structured error without crashing learner's offline UX
+    try {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } catch {
+      // Handled gracefully
+    }
+  }
 }
 
-export function exportAnalyticsToCsv(): string {
-  const records = getAnalyticsRecords();
+export function exportAnalyticsToCsv(records: AnalyticsRecord[]): string {
   const headers = [
     'Anonymous_ID',
     'Personnel_Type',
@@ -832,7 +1275,6 @@ export function exportAnalyticsToCsv(): string {
     'Stage1_Passed',
     'Stage2_Passed',
     'Stage3_Passed',
-    'Stage4_Passed',
     'Docs_Completion_Pct',
     'Videos_Completion_Pct',
     'Satisfaction_Rating_5',
@@ -847,7 +1289,7 @@ export function exportAnalyticsToCsv(): string {
     return [
       r.anonymousId,
       r.personnelType === 'civil_servant' ? 'ข้าราชการบรรจุใหม่' : 'ลูกจ้างใหม่',
-      `"${r.batchCode.replace(/"/g, '""')}"`,
+      `"${(r.batchCode || '').replace(/"/g, '""')}"`,
       r.preTestScore ?? '',
       r.postTestScore ?? '',
       r.totalQuestions,
@@ -855,7 +1297,6 @@ export function exportAnalyticsToCsv(): string {
       r.completedStageIds.includes('stage-1') ? 1 : 0,
       r.completedStageIds.includes('stage-2') ? 1 : 0,
       r.completedStageIds.includes('stage-3') ? 1 : 0,
-      r.completedStageIds.includes('stage-4') ? 1 : 0,
       r.docsCompletionPct,
       r.videosCompletionPct,
       r.satisfactionRating ?? '',
@@ -866,76 +1307,103 @@ export function exportAnalyticsToCsv(): string {
   return '\uFEFF' + [headers.join(','), ...rows].join('\n');
 }
 
-// --- Full CMS Backup / Restore & Reset ---
+// --- Full Cloud CMS Backup / Restore & Clear All ---
 
-export function exportFullCmsBackupJson(): string {
-  const payload = {
-    exportedAt: new Date().toISOString(),
-    version: 2,
-    settings: getAppSettings(),
-    units: getUnits(),
-    documents: getDocuments(),
-    videos: getVideos(),
-    guides: getSystemGuides(),
-    faqs: getFaqs(),
-    announcements: getAnnouncements(),
-    queue: getQueueList(),
-  };
-  return JSON.stringify(payload, null, 2);
+export function exportFullCmsBackupJson(data: {
+  settings: AppSettings;
+  units: UnitInfo[];
+  documents: DocumentItem[];
+  videos: MicroLearningVideo[];
+  guides: SystemGuide[];
+  faqs: FaqItem[];
+  announcements: AnnouncementItem[];
+  queue: QueueEntry[];
+}): string {
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      version: 3,
+      ...data,
+    },
+    null,
+    2
+  );
 }
 
-export function importFullCmsBackupJson(rawJson: string): { ok: boolean; error?: string } {
+export async function importFullCmsBackupJson(
+  rawJson: string
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const parsed = JSON.parse(rawJson);
     if (!parsed || typeof parsed !== 'object') {
       return { ok: false, error: 'รูปแบบไฟล์ JSON ไม่ถูกต้อง' };
     }
-    if (parsed.settings) saveAppSettings({ ...DEFAULT_APP_SETTINGS, ...parsed.settings });
-    if (Array.isArray(parsed.units)) saveUnits(parsed.units);
+    if (parsed.settings) {
+      await saveAppSettings({ ...DEFAULT_APP_SETTINGS, ...parsed.settings });
+    }
+    if (Array.isArray(parsed.units)) {
+      for (const u of parsed.units) await upsertUnit(u);
+    }
     if (Array.isArray(parsed.documents)) {
-      localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(parsed.documents));
-      broadcast({ type: 'CMS_UPDATED', payload: { entity: 'documents' } });
+      for (const d of parsed.documents) await upsertDocument(d);
     }
     if (Array.isArray(parsed.videos)) {
-      localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(parsed.videos));
-      broadcast({ type: 'CMS_UPDATED', payload: { entity: 'videos' } });
+      for (const v of parsed.videos) await upsertVideo(v);
     }
     if (Array.isArray(parsed.guides)) {
-      localStorage.setItem(STORAGE_KEYS.GUIDES, JSON.stringify(parsed.guides));
-      broadcast({ type: 'CMS_UPDATED', payload: { entity: 'guides' } });
+      for (const g of parsed.guides) await upsertSystemGuide(g);
     }
     if (Array.isArray(parsed.faqs)) {
-      localStorage.setItem(STORAGE_KEYS.FAQS, JSON.stringify(parsed.faqs));
-      broadcast({ type: 'CMS_UPDATED', payload: { entity: 'faqs' } });
+      for (const f of parsed.faqs) await upsertFaq(f);
     }
     if (Array.isArray(parsed.announcements)) {
-      localStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(parsed.announcements));
-      broadcast({ type: 'ANNOUNCEMENTS_UPDATED' });
+      for (const a of parsed.announcements) await upsertAnnouncement(a, false);
     }
     if (Array.isArray(parsed.queue)) {
-      saveQueueList(parsed.queue);
+      const batch = writeBatch(db);
+      parsed.queue.forEach((qItem: QueueEntry, idx: number) => {
+        const id = sanitizeId(qItem.id || `q-${idx + 1}`, 'q');
+        batch.set(
+          doc(db, 'queue', id),
+          buildQueueDocPayload({
+            ...qItem,
+            id,
+            orderIndex: typeof qItem.orderIndex === 'number' ? qItem.orderIndex : idx + 1,
+          })
+        );
+      });
+      await batch.commit();
     }
     return { ok: true };
-  } catch {
-    return { ok: false, error: 'ไม่สามารถอ่านไฟล์ JSON ได้ กรุณาตรวจสอบความถูกต้องของไฟล์' };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถนำเข้าไฟล์ JSON ได้ กรุณาตรวจสอบสิทธิ์ผู้ดูแลระบบ',
+    };
   }
 }
 
-export function resetAllCmsToDefault(): void {
-  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_APP_SETTINGS));
-  localStorage.setItem(STORAGE_KEYS.UNITS, JSON.stringify(INITIAL_UNITS));
-  localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(CHECKLIST_DOCUMENTS));
-  localStorage.setItem(STORAGE_KEYS.VIDEOS, JSON.stringify(MICRO_LEARNING_VIDEOS));
-  localStorage.setItem(STORAGE_KEYS.GUIDES, JSON.stringify(SYSTEM_GUIDES));
-  localStorage.setItem(STORAGE_KEYS.FAQS, JSON.stringify(FAQ_ITEMS));
-  localStorage.setItem(STORAGE_KEYS.ANNOUNCEMENTS, JSON.stringify(INITIAL_ANNOUNCEMENTS));
-  localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(INITIAL_QUEUE));
-  broadcast({ type: 'UNITS_UPDATED' });
-  broadcast({ type: 'QUEUE_UPDATED', payload: {} });
-  broadcast({ type: 'ANNOUNCEMENTS_UPDATED' });
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'settings' } });
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'documents' } });
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'videos' } });
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'guides' } });
-  broadcast({ type: 'CMS_UPDATED', payload: { entity: 'faqs' } });
+export async function clearAllCmsData(): Promise<void> {
+  const collectionNames = [
+    'units',
+    'queue',
+    'documents',
+    'videos',
+    'guides',
+    'faqs',
+    'announcements',
+    'analytics',
+  ] as const;
+
+  for (const colName of collectionNames) {
+    const snap = await getDocs(query(collection(db, colName), limit(500)));
+    if (snap.empty) continue;
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  await saveAppSettings(DEFAULT_APP_SETTINGS);
 }

@@ -24,7 +24,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
     existingProfile?.personnelType || 'civil_servant'
   );
   const [batchCode, setBatchCode] = useState<string>(
-    existingProfile?.batchCode || settings.defaultBatchCode || 'รุ่นที่ 1/2569'
+    existingProfile?.batchCode || settings.defaultBatchCode || ''
   );
   const [unitId, setUnitId] = useState<string>(existingProfile?.unitId || '');
 
@@ -32,8 +32,8 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
     e.preventDefault();
     onSave({
       personnelType,
-      batchCode: batchCode.trim() || settings.defaultBatchCode || 'รุ่นที่ 1/2569',
-      unitId,
+      batchCode: batchCode.trim() || settings.defaultBatchCode || 'ผู้บรรจุใหม่',
+      unitId: isModal ? unitId : existingProfile?.unitId || '',
     });
   };
 
@@ -53,7 +53,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
 
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-            <PixelCharacter character="phum" size={56} label="พี่ภูมิ นกฮูกผู้พิทักษ์" />
+            <PixelCharacter character="phum" size={56} label="พี่ภูมิ" />
           </div>
           <div>
             <p className="text-xs text-amber-200 font-medium">
@@ -65,7 +65,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
           </div>
         </div>
         <p className="text-sm text-white/90 leading-relaxed mt-3.5">
-          บอกประเภทบุคลากรและสังกัดของคุณสักนิด เพื่อให้พี่ภูมิและน้องแพรจัดเตรียมรายการเอกสาร สิทธิสวัสดิการ และข้อมูลที่พักให้ตรงกับคุณมากที่สุดครับ
+          เลือกประเภทบุคลากรของคุณ เพื่อให้ระบบแสดงรายการเอกสารและสิทธิสวัสดิการให้ตรงกับคุณมากที่สุดครับ (ยังไม่ต้องเลือกสังกัด/หน่วยบรรจุ)
         </p>
       </div>
 
@@ -139,13 +139,13 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className={isModal && units.length > 0 ? 'grid grid-cols-1 sm:grid-cols-2 gap-4' : ''}>
           <div>
             <label
               htmlFor="batchCode"
               className="block text-sm font-medium text-slate-800 mb-1.5"
             >
-              รหัสรุ่น / ปีงบประมาณ
+              รหัสรุ่น / ปีงบประมาณ (ไม่บังคับ)
             </label>
             <input
               id="batchCode"
@@ -157,35 +157,37 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="unitId"
-              className="block text-sm font-medium text-slate-800 mb-1.5"
-            >
-              สังกัด / หน่วยบรรจุ
-            </label>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                id="unitId"
-                value={unitId}
-                onChange={(e) => setUnitId(e.target.value)}
-                className="w-full min-h-[44px] pl-10 pr-8 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#2878c2]/30 focus:border-[#2878c2]"
+          {isModal && units.length > 0 && (
+            <div>
+              <label
+                htmlFor="unitId"
+                className="block text-sm font-medium text-slate-800 mb-1.5"
               >
-                <option value="">ยังไม่ระบุ / ดูทั้งหมด</option>
-                {units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.shortName}
-                  </option>
-                ))}
-              </select>
+                สังกัด / หน่วยบรรจุ (เลือกภายหลังได้)
+              </label>
+              <div className="relative">
+                <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <select
+                  id="unitId"
+                  value={unitId}
+                  onChange={(e) => setUnitId(e.target.value)}
+                  className="w-full min-h-[44px] pl-10 pr-8 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#2878c2]/30 focus:border-[#2878c2]"
+                >
+                  <option value="">ยังไม่ระบุ / ดูทั้งหมด</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.shortName}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 text-xs text-slate-600 leading-relaxed">
           <span className="font-semibold text-slate-800">ปลอดภัยตามหลัก PDPA:</span>{' '}
-          ระบบไม่ขอเลขบัตรประชาชน ชื่อ–นามสกุล หรือข้อมูลอ่อนไหวใดๆ ความคืบหน้าจะบันทึกไว้เฉพาะบนอุปกรณ์ของคุณ
+          ระบบไม่ขอเลขบัตรประชาชน ชื่อ–นามสกุล หรือข้อมูลอ่อนไหวใดๆ คุณสามารถเข้าใช้งานได้ทันทีโดยยังไม่ต้องเลือกหน่วยบรรจุ
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-1">
@@ -204,7 +206,7 @@ export const ProfileSetupModal: React.FC<ProfileSetupModalProps> = ({
               isModal ? 'px-6' : 'w-full'
             } min-h-[48px] py-3 rounded-xl bg-[#2878c2] hover:bg-[#1f63a3] active:scale-[0.99] text-white font-semibold text-sm transition-all`}
           >
-            {isModal ? 'บันทึกการเปลี่ยนแปลง' : 'เริ่มการเดินทางกับ SAO Friends'}
+            {isModal ? 'บันทึกการเปลี่ยนแปลง' : 'เข้าสู่ระบบ SAO Friends'}
           </button>
         </div>
 

@@ -1,0 +1,316 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized HR administrator record for RBAC.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application branding, welcome text, TV notice, and feature flags.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "welcomeHeadline": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "welcomeSubtitle": { "type": "string", "maxLength": 500 },
+        "organizationCredit": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "defaultBatchCode": { "type": "string", "maxLength": 100 },
+        "enableMiniGames": { "type": "boolean" },
+        "enableMobileNotifications": { "type": "boolean" },
+        "enableTvSoundByDefault": { "type": "boolean" },
+        "tvFooterNotice": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "appName",
+        "welcomeHeadline",
+        "welcomeSubtitle",
+        "organizationCredit",
+        "defaultBatchCode",
+        "enableMiniGames",
+        "enableMobileNotifications",
+        "enableTvSoundByDefault",
+        "tvFooterNotice",
+        "updatedAt"
+      ]
+    },
+    "UnitInfo": {
+      "title": "UnitInfo",
+      "description": "SAO office/unit information and housing availability.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "shortName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "province": { "type": "string", "maxLength": 100 },
+        "region": { "type": "string", "maxLength": 100 },
+        "housingStatus": { "type": "string", "enum": ["available", "limited", "none"] },
+        "housingDetails": { "type": "string", "maxLength": 2000 },
+        "rentAllowanceSummary": { "type": "string", "maxLength": 2000 },
+        "employeeHousingNote": { "type": "string", "maxLength": 2000 },
+        "coordinatorName": { "type": "string", "maxLength": 200 },
+        "coordinatorRole": { "type": "string", "maxLength": 200 },
+        "coordinatorPhone": { "type": "string", "maxLength": 80 },
+        "mapsUrl": { "type": "string", "maxLength": 600 },
+        "address": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "shortName",
+        "province",
+        "region",
+        "housingStatus",
+        "housingDetails",
+        "rentAllowanceSummary",
+        "employeeHousingNote",
+        "coordinatorName",
+        "coordinatorRole",
+        "coordinatorPhone",
+        "mapsUrl",
+        "address",
+        "updatedAt"
+      ]
+    },
+    "QueueEntry": {
+      "title": "QueueEntry",
+      "description": "Reporting-day queue entry synced live to TV display.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "queueNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "personnelType": { "type": "string", "enum": ["civil_servant", "employee"] },
+        "batchCode": { "type": "string", "maxLength": 100 },
+        "unitId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["waiting", "calling", "completed"] },
+        "calledAt": { "type": "string", "maxLength": 40 },
+        "recallCount": { "type": "integer" },
+        "orderIndex": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "queueNumber",
+        "fullName",
+        "personnelType",
+        "batchCode",
+        "unitId",
+        "status",
+        "recallCount",
+        "orderIndex",
+        "updatedAt"
+      ]
+    },
+    "DocumentItem": {
+      "title": "DocumentItem",
+      "description": "Onboarding checklist document item with optional Google Drive attachment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "category": { "type": "string", "enum": ["รายงานตัว", "ตรวจประวัติ", "สิทธิสวัสดิการ"] },
+        "copiesRequired": { "type": "string", "maxLength": 150 },
+        "applicableTo": { "type": "string", "enum": ["all", "civil_servant", "employee"] },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "preparationSteps": { "type": "array" },
+        "sampleNote": { "type": "string", "maxLength": 1000 },
+        "commonMistake": { "type": "string", "maxLength": 1000 },
+        "driveUrl": { "type": "string", "maxLength": 600 },
+        "driveLabel": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "copiesRequired",
+        "applicableTo",
+        "summary",
+        "preparationSteps",
+        "sampleNote",
+        "commonMistake",
+        "updatedAt"
+      ]
+    },
+    "MicroLearningVideo": {
+      "title": "MicroLearningVideo",
+      "description": "Onboarding video lesson hosted on YouTube or Google Drive.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "category": { "type": "string", "maxLength": 100 },
+        "duration": { "type": "string", "maxLength": 40 },
+        "youtubeId": { "type": "string", "maxLength": 100 },
+        "videoUrl": { "type": "string", "maxLength": 600 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "keyTakeaways": { "type": "array" },
+        "xpReward": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "duration",
+        "youtubeId",
+        "summary",
+        "keyTakeaways",
+        "xpReward",
+        "updatedAt"
+      ]
+    },
+    "SystemGuide": {
+      "title": "SystemGuide",
+      "description": "Step-by-step IT system setup guide (DPIS 6, e-Office, e-Leave).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "systemName": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "shortTag": { "type": "string", "maxLength": 100 },
+        "overview": { "type": "string", "maxLength": 1500 },
+        "loginFormat": { "type": "string", "maxLength": 500 },
+        "steps": { "type": "array" },
+        "troubleshooting": { "type": "string", "maxLength": 1000 },
+        "supportContact": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "systemName",
+        "shortTag",
+        "overview",
+        "loginFormat",
+        "steps",
+        "troubleshooting",
+        "supportContact",
+        "updatedAt"
+      ]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Frequently asked onboarding question and answer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "category": {
+          "type": "string",
+          "enum": ["รายงานตัว", "บ้านพักและสิทธิประโยชน์", "ระบบสารสนเทศ", "ทดลองปฏิบัติงาน"]
+        },
+        "question": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "applicableTo": { "type": "string", "enum": ["all", "civil_servant", "employee"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "category", "question", "answer", "applicableTo", "updatedAt"]
+    },
+    "AnnouncementItem": {
+      "title": "AnnouncementItem",
+      "description": "HR announcement with optional uploaded poster image and mobile push notification trigger.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "body": { "type": "string", "maxLength": 3000 },
+        "priority": { "type": "string", "enum": ["urgent", "schedule", "general"] },
+        "notifyMobile": { "type": "boolean" },
+        "showImageOnHome": { "type": "boolean" },
+        "imageDataUrl": { "type": "string", "maxLength": 450000 },
+        "linkUrl": { "type": "string", "maxLength": 600 },
+        "pushNonce": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "body",
+        "priority",
+        "notifyMobile",
+        "showImageOnHome",
+        "pushNonce",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalyticsRecord": {
+      "title": "AnalyticsRecord",
+      "description": "PDPA-safe anonymized learning progress and Pre/Post-test score record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "anonymousId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "personnelType": { "type": "string", "enum": ["civil_servant", "employee"] },
+        "batchCode": { "type": "string", "maxLength": 100 },
+        "preTestScore": { "type": "integer" },
+        "postTestScore": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "completedStageIds": { "type": "array" },
+        "docsCompletionPct": { "type": "integer" },
+        "videosCompletionPct": { "type": "integer" },
+        "satisfactionRating": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "anonymousId",
+        "personnelType",
+        "batchCode",
+        "totalQuestions",
+        "completedStageIds",
+        "docsCompletionPct",
+        "videosCompletionPct",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized HR administrator accounts."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application settings document (settings/app)."
+    },
+    "/units/{unitId}": {
+      "schema": { "$ref": "#/entities/UnitInfo" },
+      "description": "SAO office units and housing information."
+    },
+    "/queue/{queueId}": {
+      "schema": { "$ref": "#/entities/QueueEntry" },
+      "description": "Real-time reporting-day queue entries."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/DocumentItem" },
+      "description": "Onboarding document checklist items with Google Drive links."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/MicroLearningVideo" },
+      "description": "Micro-learning videos."
+    },
+    "/guides/{guideId}": {
+      "schema": { "$ref": "#/entities/SystemGuide" },
+      "description": "IT system setup guides."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "#/entities/FaqItem" },
+      "description": "Frequently asked questions."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/AnnouncementItem" },
+      "description": "HR announcements with optional poster image and mobile push triggers."
+    },
+    "/analytics/{recordId}": {
+      "schema": { "$ref": "#/entities/AnalyticsRecord" },
+      "description": "PDPA-safe anonymized learning analytics records."
+    }
+  }
+}
